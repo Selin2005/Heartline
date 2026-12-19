@@ -65,6 +65,18 @@ object SampleData {
         )
     }
 
+    val fastEcg by lazy {
+        val wave = ecg(104.0)
+        val analysis = metrics(wave).copy(
+            algorithm = 3, averageBpm = 104, minBpm = 101, maxBpm = 107, qualityScore = 99,
+            beats = 52, meanRrMs = 574, prMs = 128, sdnnMs = 14, rmssdMs = 23,
+            note = com.heartline.shared.model.EcgNote.SINUS_FAST,
+            poorReason = com.heartline.shared.model.EcgPoorReason.NONE,
+            secondOpinion = EcgResult.INCONCLUSIVE,
+        )
+        ecgRecords.first().copy(result = EcgResult.INCONCLUSIVE, averageBpm = 104, samples = wave, metrics = analysis)
+    }
+
     val ecgList get() = EcgListState(ecgRecords, loading = false)
 
     val heartLimits = com.heartline.shared.hr.HeartLimits(
@@ -91,6 +103,7 @@ object SampleData {
         val day = com.heartline.shared.hr.HrBuckets.of(minutes, 30)
         val week = (0 until 7).map { i -> com.heartline.shared.hr.RangeBucket(i, 48 + i % 3, 118 + (i * 7) % 20, 66) }
         HeartRateUi(
+            today = java.time.LocalDate.of(2026, 9, 21),
             latestBpm = 64,
             latestTime = "Today 9:41 AM",
             restingBpm = 56,
@@ -164,6 +177,7 @@ object SampleData {
         }
         val background = when (metric) {
             Metric.SPO2 -> BackgroundVitalsUi(
+            endDay = java.time.LocalDate.of(2026, 9, 21),
                 usualDay = 97f,
                 usualNight = 96f,
                 lastNight = 95f,
@@ -173,6 +187,7 @@ object SampleData {
                 recent = listOf("2:05 PM" to "97 %", "1:04 PM" to "98 %", "12:05 PM" to "96 %"),
             )
             Metric.SKIN_TEMPERATURE -> BackgroundVitalsUi(
+            endDay = java.time.LocalDate.of(2026, 9, 21),
                 usualNight = 34.1f,
                 lastNight = 0.3f,
                 learning = false,
@@ -198,6 +213,7 @@ object SampleData {
         }
         val stress = if (metric == Metric.STRESS) {
             com.heartline.phone.ui.model.BackgroundStressUi(
+            endDay = java.time.LocalDate.of(2026, 9, 21),
                 weekDays = listOf("Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon"),
                 today = (0 until 64).map { i ->
                     when {

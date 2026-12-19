@@ -1,0 +1,22 @@
+<resources>
+    <string name="trend_empty">No reliable values in this period</string>
+    <string name="trend_previous">Previous value</string>
+    <string name="trend_next">Next value</string>
+    <string name="trend_steady">Unchanged across these measurements</string>
+    <string name="trend_stats">Avg %1$s · Min %2$s · Max %3$s %4$s</string>
+    <string name="trend_baseline">Dashed line · usual %1$s %2$s</string>
+    <string name="analysis_body">Your composition</string>
+    <string name="body_reference">Reference bands use the age and sex in your current profile. These estimates depend on hydration and measurement conditions.</string>
+    <string name="body_no_reference">A reference comparison needs age and sex. Values are shown without a personal range.</string>
+    <string name="body_unreliable">Check the saved height and weight. This recording reached a sensor limit or has inconsistent values. Repeat the check before comparing it with other results.</string>
+    <string name="body_band">%1$s · reference %2$.1f–%3$.1f%%</string>
+    <string name="body_delta">Change %1$s %2$s</string>
+    <string name="body_more">All measurements</string>
+    <string name="body_less">Hide measurements</string>
+    <string name="body_percent_points">percentage points</string>
+    <string name="trend_skin">Skin temperature · absolute</string>
+    <string name="trend_ecg">Heart rate during ECG checks</string>
+    <string name="trend_details">Monitoring details</string>
+    <string name="body_remaining">Remaining mass</string>
+    <string name="trend_limited">Low confidence · excluded from the trend</string>
+</resources>

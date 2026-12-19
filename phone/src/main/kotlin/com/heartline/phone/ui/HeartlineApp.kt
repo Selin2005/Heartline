@@ -3,6 +3,11 @@
 
 package com.heartline.phone.ui
 
+import com.heartline.phone.ui.history.summaryRequest
+import com.heartline.phone.ui.history.details
+import com.heartline.phone.ui.history.badge
+import com.heartline.phone.ui.history.displayValue
+import com.heartline.phone.ui.components.label
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -20,7 +25,6 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import android.content.Intent
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.LaunchedEffect
@@ -244,6 +248,21 @@ fun HeartlineApp(
     val reportsFor: (Metric?) -> Unit = { metric ->
         if (metric == null) navController.navigateTab(Routes.REPORTS) else navController.navigate("report/${metric.name}")
     }
+    fun fromHistory() = navController.previousBackStackEntry?.destination?.route in listOf(Routes.HISTORY, Routes.HISTORY_FOR)
+    fun shareEcg(current: com.heartline.phone.ui.model.EcgRecordUi) {
+        share(
+            ShareRequest(
+                kind = "ECG",
+                title = context.getString(R.string.metric_ecg),
+                subtitle = "${current.reportTime} · ${context.getString(current.result.label)}",
+                formats = listOf(
+                    ShareFormat("pdf", "application/pdf", R.string.share_format_pdf) { file, name, profile -> reports.export(current, profile, name, file) },
+                    ShareFormat("png", "image/png", R.string.share_format_image) { file, name, profile -> reports.exportImage(current, profile, name, file) },
+                ),
+                text = { prompt, person -> ResultSummary.ecg(context.resources, current, person, prompt) },
+            ),
+        )
+    }
     val showRecord: (Metric, String) -> Unit = { metric, id ->
         navController.navigate(if (metric == Metric.ECG) Routes.ecgDetail(id) else "record/$id")
     }
@@ -357,6 +376,8 @@ fun HeartlineApp(
                         id = entry.arguments?.getString("id").orEmpty(),
                         onBack = goBack,
                         share = share,
+                        onRepeat = measure,
+                        onViewHistory = if (fromHistory()) null else historyFor,
                         onDelete = { id ->
                             scope.launch {
                                 try {
@@ -405,6 +426,7 @@ fun HeartlineApp(
                             share(
                                 ShareRequest(
                                     kind = "Export",
+                                    title = context.getString(R.string.share_title),
                                     formats = listOf(ShareFormat("csv", "text/csv", R.string.share_format_csv) { name, _, _ -> vm.exportFile(exporter, name) }),
                                     text = { _, _ -> "" },
                                     allowAi = false,
@@ -442,6 +464,7 @@ fun HeartlineApp(
                     val state by vm.state.collectAsStateWithLifecycle()
                     EcgHomeScreen(
                         state,
+                        onShareLatest = state.latest?.let { record -> { shareEcg(record) } },
                         onRecordOnWatch = { openOnWatch(WatchRoutes.ECG) },
                         onBack = goBack,
                         onOpenRecord = { navController.navigate(Routes.ecgDetail(it)) },
@@ -459,7 +482,8 @@ fun HeartlineApp(
                         onHistory = { historyFor(Metric.HEART_RATE) },
                         onShare = { period, activity ->
                             share(
-                                ShareRequest("HeartRate", text = { prompt, person ->
+                                ShareRequest("HeartRate", title = context.getString(R.string.metric_hr), metric = Metric.HEART_RATE,
+                                    subtitle = "${state.today.minusDays(period - 1L)} – ${state.today}", text = { prompt, person ->
                                     ResultSummary.heartRate(context.resources, state, person, prompt, period, activity)
                                 }),
                             )
@@ -482,6 +506,9 @@ fun HeartlineApp(
                             share(
                                 ShareRequest(
                                     "BloodPressure",
+                                    title = context.getString(R.string.metric_bp),
+                                    metric = Metric.BLOOD_PRESSURE,
+                                    subtitle = context.getString(R.string.review_bp_scope, state.readings.take(14).size, java.time.ZoneId.systemDefault().id),
                                     // Raw pulse waves with their cuff readings, for offline analysis (tools/bp-ml).
                                     formats = listOf(
                                         ShareFormat("json", "application/json", R.string.share_format_bp_data) { name, _, _ ->
@@ -519,11 +546,11 @@ fun HeartlineApp(
                     if (metric == Metric.BODY_COMPOSITION) {
                         val vm: BodyCompositionViewModel = koinViewModel()
                         val state by vm.state.collectAsStateWithLifecycle()
-                        BodyCompositionScreen(state, onBack = goBack, onHistory = { historyFor(metric) }, onReports = { reportsFor(metric) }, onMeasureOnWatch = { openOnWatch(WatchRoutes.quick(metric)) })
+                        BodyCompositionScreen(state, onShare = share, onBack = goBack, onHistory = { historyFor(metric) }, onReports = { reportsFor(metric) }, onMeasureOnWatch = { openOnWatch(WatchRoutes.quick(metric)) })
                     } else {
                         val vm: MetricDetailViewModel = koinViewModel(key = metric.name) { parametersOf(metric) }
                         val state by vm.state.collectAsStateWithLifecycle()
-                        MetricDetailScreen(state, onBack = goBack, onHistory = { historyFor(metric) }, onReports = { reportsFor(metric) }, onMeasureOnWatch = { navController.navigate(Routes.measure(metric)) })
+                        MetricDetailScreen(state, onShare = share, onBack = goBack, onHistory = { historyFor(metric) }, onReports = { reportsFor(metric) }, onMeasureOnWatch = { navController.navigate(Routes.measure(metric)) })
                     }
                 }
                 composable(Routes.MEASURE) { entry ->
@@ -554,6 +581,16 @@ fun HeartlineApp(
                         current?.copy(summary = saved?.summary ?: current.summary),
                         metric,
                         com.heartline.phone.ui.measure.MeasureActions(
+                            onShare = (saved?.summary ?: current?.summary)?.let { summary ->
+                                {
+                                    val res = context.resources
+                                    val lines = listOfNotNull(
+                                        (saved?.entity?.startedAtMs ?: current?.startedAtMs)?.takeIf { it > 0 }?.let { com.heartline.phone.share.reportTime(it) },
+                                        summary.displayValue(res, fahrenheit), summary.badge(res),
+                                    ) + summary.details(res, fahrenheit) + context.getString(R.string.not_a_diagnosis)
+                                    share(summaryRequest(context, metric.name, context.getString(metric.label), lines.joinToString("\n")))
+                                }
+                            },
                             onCancel = manager::cancel,
                             onRetry = { manager.start(metric) },
                             onDone = {
@@ -670,6 +707,9 @@ fun HeartlineApp(
                             share(
                                 ShareRequest(
                                     kind = "AfterGettingUp",
+                                    title = context.getString(R.string.postural_report_title),
+                                    metric = Metric.HEART_RATE,
+                                    subtitle = state.chartStart?.let { "$it – ${it.plusDays(29)}" }.orEmpty(),
                                     formats = listOf(
                                         ShareFormat("pdf", "application/pdf", R.string.share_format_pdf) { file, name, profile -> posturalReports.export(state, profile, name, file) },
                                     ),
@@ -685,7 +725,20 @@ fun HeartlineApp(
                     val state by vm.state.collectAsStateWithLifecycle()
                     val rise = state.rises.firstOrNull { it.startMs == start }
                     if (rise == null) MissingRecord(goBack) else {
-                        RiseDetailScreen(rise, state.curves[rise.startMs].orEmpty(), state.minRiseBpm, onBack = goBack, onSymptoms = { vm.setSymptoms(rise.startMs, it) })
+                        RiseDetailScreen(
+                            rise, state.curves[rise.startMs].orEmpty(), state.minRiseBpm,
+                            onBack = goBack, onSymptoms = { vm.setSymptoms(rise.startMs, it) },
+                            onShare = {
+                                val lines = listOfNotNull(
+                                    com.heartline.phone.share.reportTime(rise.startMs),
+                                    context.getString(R.string.postural_rise_summary, rise.restBpm, rise.peakBpm),
+                                    context.getString(if (rise.measured) R.string.postural_measured_probe else R.string.postural_measured_passive),
+                                    rise.symptoms.takeIf { it.isNotEmpty() }?.joinToString { context.getString(it.label) },
+                                    context.getString(R.string.not_a_diagnosis),
+                                )
+                                share(summaryRequest(context, "AfterGettingUp", context.getString(R.string.postural_rise_title), lines.joinToString("\n")).copy(metric = Metric.HEART_RATE))
+                            },
+                        )
                     }
                 }
                 composable(Routes.ECG_DETAIL) { entry ->
@@ -700,18 +753,9 @@ fun HeartlineApp(
                         EcgDetailScreen(
                             current,
                             onBack = goBack,
-                            onSharePdf = {
-                                share(
-                                    ShareRequest(
-                                        kind = "ECG",
-                                        formats = listOf(
-                                            ShareFormat("pdf", "application/pdf", R.string.share_format_pdf) { file, name, profile -> reports.export(current, profile, name, file) },
-                                            ShareFormat("png", "image/png", R.string.share_format_image) { file, name, profile -> reports.exportImage(current, profile, name, file) },
-                                        ),
-                                        text = { prompt, person -> ResultSummary.ecg(context.resources, current, person, prompt) },
-                                    ),
-                                )
-                            },
+                            onShare = { shareEcg(current) },
+                            onHistory = if (fromHistory()) null else { { historyFor(Metric.ECG) } },
+                            onRepeat = { measure(Metric.ECG) },
                             onDelete = { confirmDelete = true },
                             onEditSymptoms = { editing = true },
                         )

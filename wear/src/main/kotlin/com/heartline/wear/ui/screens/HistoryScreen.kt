@@ -3,6 +3,7 @@
 
 package com.heartline.wear.ui.screens
 
+import com.heartline.datalayer.meaning
 import androidx.compose.foundation.layout.heightIn
 import com.heartline.shared.model.RecordSummary
 import com.heartline.shared.model.RecordMeta
@@ -103,7 +104,9 @@ fun WatchRecordScreen(entry: HistoryItem?, onDone: () -> Unit) {
         when (val summary = entry.meta?.summary) {
             is RecordSummary.Ecg -> {
                 if (summary.result != null) summary.averageBpm?.let { WatchNote(stringResource(R.string.ecg_bpm_value, it)) }
-                summary.metrics?.note?.text?.let { WatchNote(stringResource(it)) }
+                val interpretation = com.heartline.shared.model.interpretEcg(summary.result, summary.metrics, summary.averageBpm ?: summary.metrics?.averageBpm)
+                val meaning = interpretation.meaning(androidx.compose.ui.platform.LocalContext.current.resources, "")
+                if (meaning.isNotEmpty()) WatchNote(meaning)
             }
             is RecordSummary.BloodPressure -> {
                 summary.uncertainty?.let { WatchNote(stringResource(R.string.bp_unit_uncertainty, it)) }

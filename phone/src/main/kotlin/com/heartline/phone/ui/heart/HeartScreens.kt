@@ -3,16 +3,12 @@
 
 package com.heartline.phone.ui.heart
 
+import com.heartline.phone.ui.components.ValueTrend
+import com.heartline.phone.ui.components.dailyPoints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,14 +24,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.heartline.phone.ui.components.TonalPillButton
-import com.heartline.phone.ui.components.CardRow
 import com.heartline.phone.ui.components.CardTitle
 import com.heartline.phone.ui.components.RangeBarChart
-import com.heartline.phone.ui.components.IconBadge
 import com.heartline.phone.ui.components.MetricValue
 import com.heartline.phone.ui.components.ReachabilityScaffold
 import com.heartline.phone.ui.components.RoundedCard
-import com.heartline.phone.ui.components.SectionHeader
 import com.heartline.phone.ui.components.StatColumn
 import com.heartline.phone.ui.components.WeekBars
 import com.heartline.phone.ui.components.gutter
@@ -195,17 +188,7 @@ fun HeartRateScreen(
                             Spacer(Modifier.height(16.dp))
                             Text(stringResource(R.string.hr_nights_title), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             Spacer(Modifier.height(8.dp))
-                            WeekBars(
-                                state.nights,
-                                state.nights.map { "" },
-                                colors.heartRate,
-                                contentDescription = stringResource(R.string.hr_nights_title),
-                            )
-                            // Under the bars, not in their narrow columns ("−14" broke into "– / 1 / 4").
-                            Row(Modifier.fillMaxWidth()) {
-                                Text(stringResource(R.string.vitals_nights_start), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-                                Text(stringResource(R.string.vitals_last_night), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                            }
+                            ValueTrend(dailyPoints(state.nights, "bpm", state.today), colors.heartRate)
                         }
                     }
                 }
@@ -230,7 +213,7 @@ fun HeartRateScreen(
                         Spacer(Modifier.height(16.dp))
                         Text(stringResource(R.string.hr_resting_week), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
-                        WeekBars(state.restingWeek, state.weekLabels, colors.heartRate, contentDescription = stringResource(R.string.hr_resting_week))
+                        ValueTrend(dailyPoints(state.restingWeek, "bpm", state.today), colors.heartRate)
                     }
                 }
             }
@@ -267,7 +250,7 @@ fun HeartRateScreen(
                     Spacer(Modifier.height(8.dp))
                     MetricValue(state.hrvTodayMs?.let { "$it" } ?: "–", stringResource(R.string.unit_ms))
                     Spacer(Modifier.height(12.dp))
-                    WeekBars(state.hrvWeek, state.weekLabels, colors.heartRate, contentDescription = stringResource(R.string.a11y_hrv_chart))
+                    ValueTrend(dailyPoints(state.hrvWeek, "ms", state.today), colors.heartRate)
                 }
             }
         }

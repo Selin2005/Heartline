@@ -42,10 +42,16 @@ fun guidance(
         result.beyondCalibration || result.rangeOnly || (result.uncertainty ?: 0) > BpEstimator.RANGE_ONLY_SD -> GuidanceReason.CUFF
         else -> null
     }
-    is RecordSummary.Ecg -> when (result.result) {
-        EcgResult.SINUS_RHYTHM -> null
-        null, EcgResult.INCONCLUSIVE, EcgResult.POOR_RECORDING -> GuidanceReason.ECG_CONTACT
-        else -> GuidanceReason.ECG_REVIEW
+    is RecordSummary.Ecg -> {
+        val interpretation = interpretEcg(result.result, result.metrics, result.averageBpm ?: result.metrics?.averageBpm)
+        when {
+            interpretation.quality in listOf(MeasurementQuality.INVALID, MeasurementQuality.LIMITED) -> GuidanceReason.ECG_CONTACT
+            result.result == EcgResult.SINUS_RHYTHM &&
+                interpretation.finding == EcgNote.NONE &&
+                !interpretation.prolongedPr &&
+                !interpretation.disagreement -> null
+            else -> GuidanceReason.ECG_REVIEW
+        }
     }
     // A single skin temperature or body composition value cannot establish a trend.
     else -> null

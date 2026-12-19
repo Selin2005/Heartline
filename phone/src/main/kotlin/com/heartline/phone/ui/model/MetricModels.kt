@@ -54,6 +54,7 @@ data class MetricReadingUi(
     val atMs: Long = 0,
     /** A day of readings the watch took by itself, summarised in one row. */
     val fromWatch: Boolean = false,
+    val lowConfidence: Boolean = false,
     /** That day's readings, newest first (time to value). */
     val entries: List<Pair<String, String>> = emptyList(),
 )
@@ -90,6 +91,7 @@ data class BackgroundVitalsUi(
     val nights: List<Float?> = emptyList(),
     val recent: List<Pair<String, String>> = emptyList(),
     val fahrenheit: Boolean = false,
+    val endDay: java.time.LocalDate = java.time.LocalDate.now(),
 )
 
 /**
@@ -109,6 +111,7 @@ data class BackgroundStressUi(
     val weekDays: List<String> = emptyList(),
     val weekAboveUsual: Int? = null,
     val learning: Boolean = true,
+    val endDay: java.time.LocalDate = java.time.LocalDate.now(),
 )
 
 /** Stored stress readings to [BackgroundStressUi] (pure, unit tested). */
@@ -131,6 +134,7 @@ object BackgroundStress {
             scored.filter { dateOf(it.tsMs).toLocalDate() == today.minusDays(back.toLong()) }.takeIf { it.isNotEmpty() }?.map { it.score!! }?.average()?.roundToInt()
         }
         return BackgroundStressUi(
+            endDay = today,
             today = slots.toList(),
             todayAverage = todays.takeIf { it.isNotEmpty() }?.map { it.score!! }?.average()?.roundToInt(),
             highMinutes = todays.count { StressIndex.level(it.score!!) == StressLevel.HIGH } * 15,
@@ -195,6 +199,7 @@ object BackgroundVitals {
         val computed = VitalsBaseline.limits(history, today, limits?.sensitivity ?: com.heartline.shared.hr.AlertSensitivity.STANDARD, null)
         val l = limits ?: computed
         return BackgroundVitalsUi(
+            endDay = java.time.LocalDate.ofEpochDay(today),
             usualDay = l.spo2DayNormal.toFloat(),
             usualNight = l.spo2NightNormal.toFloat(),
             lastNight = lastNight?.median()?.toFloat(),
@@ -210,6 +215,7 @@ object BackgroundVitals {
         val history = vitalsHistory(emptyList(), samples, zoneId)
         val base = VitalsBaseline.tempBaseline(history, today)
         return BackgroundVitalsUi(
+            endDay = java.time.LocalDate.ofEpochDay(today),
             usualNight = (limits?.tempBaseline ?: base?.first?.toFloat()),
             lastNight = limits?.lastNightDeviation ?: VitalsBaseline.nightTemp(history, today)?.let { t -> base?.let { (t - it.first).toFloat() } },
             learning = (limits?.tempNights ?: base?.third ?: 0) < VitalsBaseline.TEMP_SHOW_NIGHTS,
@@ -245,6 +251,7 @@ object MetricFormat {
                 "%",
                 s.percent.toFloat(),
                 listOfNotNull(s.heartRate?.let { com.heartline.phone.R.string.detail_heart_rate to "$it bpm" }),
+                lowConfidence = s.lowConfidence,
             )
             is RecordSummary.SkinTemperature -> {
                 val history = previous.mapNotNull { (it.summary as? RecordSummary.SkinTemperature)?.skinCelsius }

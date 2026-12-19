@@ -44,8 +44,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.heartline.phone.R
 import com.heartline.phone.share.AiTarget
-import com.heartline.phone.ui.components.PillButton
-import com.heartline.phone.ui.components.TonalPillButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import com.heartline.phone.ui.theme.HeartlineTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -153,8 +157,28 @@ internal fun SharePreview(
         if (page.text.isNotEmpty()) {
             page.text.chunked(2_000).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onBackground) }
         }
-        PillButton(stringResource(R.string.share_save), onClick = onSave)
-        TonalPillButton(stringResource(R.string.share_send), onClick = onShare)
+        if (report.mime == "text/plain") {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            var copied by remember(report) { mutableStateOf(false) }
+            TextButton(onClick = {
+                val clip = android.content.ClipData.newPlainText(report.file.name, report.summary)
+                if (android.os.Build.VERSION.SDK_INT >= 33) clip.description.extras = android.os.PersistableBundle().apply {
+                    putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                }
+                context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
+                copied = true
+            }) { Text(stringResource(if (copied) R.string.guide_copied else R.string.guide_copy)) }
+        }
+        HorizontalDivider(color = colors.divider)
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = onSave, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.share_save), color = colors.onSurfaceVariant)
+            }
+            TextButton(onClick = onShare, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(Icons.Rounded.Share, null, Modifier.size(18.dp), tint = colors.onBackground)
+                Text(stringResource(R.string.share_send), Modifier.padding(start = 8.dp), color = colors.onBackground)
+            }
+        }
         AssistantTargets(targets, onAi)
     }
 }

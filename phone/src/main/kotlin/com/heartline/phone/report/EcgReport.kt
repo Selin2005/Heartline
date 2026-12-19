@@ -3,6 +3,8 @@
 
 package com.heartline.phone.report
 
+import com.heartline.phone.ui.history.drawSummary
+import com.heartline.phone.ui.history.pages
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -49,7 +51,23 @@ class EcgReportPainter(private val regular: Typeface = Typeface.DEFAULT, private
         strokeJoin = Paint.Join.ROUND
     }
 
-    fun draw(canvas: Canvas, data: EcgReportData) {
+    private val footerMargin = mm(7.0).toFloat()
+
+    fun fits(data: EcgReportData) = requiredHeight(data) <= EcgStripLayout.PAGE_HEIGHT_PT
+
+    fun requiredHeight(data: EcgReportData): Int {
+        val strips = if (data.sampleRateHz > 0) EcgStripLayout.strips(data.samples.size, data.sampleRateHz) else emptyList()
+        val left = mm(EcgStripLayout.MARGIN_MM).toFloat()
+        val canvas = Canvas()
+        var y = (strips.lastOrNull()?.let { it.top + it.height } ?: mm(60.0)).toFloat() + mm(5.0).toFloat()
+        if (data.recordingDetails.isNotEmpty()) y = drawDetails(canvas, data.recordingDetails, left, y) + mm(2.5).toFloat()
+        text.typeface = regular
+        text.textSize = 9f
+        val bottom = drawLines(canvas, data.explanation, left, y, EcgStripLayout.PAGE_WIDTH_PT - 2 * left)
+        return kotlin.math.ceil(bottom + footerMargin + 28f).toInt()
+    }
+
+    fun draw(canvas: Canvas, data: EcgReportData, height: Int = EcgStripLayout.PAGE_HEIGHT_PT) {
         canvas.drawColor(Color.WHITE)
         val left = mm(EcgStripLayout.MARGIN_MM).toFloat()
         var y = mm(EcgStripLayout.MARGIN_MM).toFloat() + 14f
@@ -95,12 +113,12 @@ class EcgReportPainter(private val regular: Typeface = Typeface.DEFAULT, private
         val strips = if (data.sampleRateHz > 0) EcgStripLayout.strips(data.samples.size, data.sampleRateHz) else emptyList()
         strips.forEach { strip -> drawStrip(canvas, strip, data) }
 
-        val bottom = EcgStripLayout.PAGE_HEIGHT_PT - mm(EcgStripLayout.MARGIN_MM).toFloat()
+        val bottom = height - footerMargin
         text.typeface = regular
         text.textSize = 9f
         text.color = Color.rgb(17, 17, 20)
-        var belowStrips = (strips.lastOrNull()?.let { it.top + it.height } ?: mm(60.0)).toFloat() + mm(7.0).toFloat()
-        if (data.recordingDetails.isNotEmpty()) belowStrips = drawDetails(canvas, data.recordingDetails, left, belowStrips) + mm(4.0).toFloat()
+        var belowStrips = (strips.lastOrNull()?.let { it.top + it.height } ?: mm(60.0)).toFloat() + mm(5.0).toFloat()
+        if (data.recordingDetails.isNotEmpty()) belowStrips = drawDetails(canvas, data.recordingDetails, left, belowStrips) + mm(2.5).toFloat()
         text.typeface = regular
         text.textSize = 9f
         text.color = Color.rgb(17, 17, 20)
@@ -225,11 +243,13 @@ class EcgPdfExporter(private val context: Context) {
 
     /** The same page as a PNG image, [scale]× the PDF size (3× ≈ 250 dpi, sharp on any phone). */
     fun exportImage(data: EcgReportData, fileName: String, scale: Float = 3f): File {
-        val bitmap = Bitmap.createBitmap((EcgStripLayout.PAGE_WIDTH_PT * scale).toInt(), (EcgStripLayout.PAGE_HEIGHT_PT * scale).toInt(), Bitmap.Config.ARGB_8888)
+        val painter = painter()
+        val height = maxOf(EcgStripLayout.PAGE_HEIGHT_PT, painter.requiredHeight(data))
+        val bitmap = Bitmap.createBitmap((EcgStripLayout.PAGE_WIDTH_PT * scale).toInt(), (height * scale).toInt(), Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
             canvas.scale(scale, scale)
-            painter().draw(canvas, data)
+            painter.draw(canvas, data, height)
             val file = target(fileName)
             file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             return file
@@ -242,9 +262,7 @@ class EcgPdfExporter(private val context: Context) {
         val painter = painter()
         val document = PdfDocument()
         try {
-            val page = document.startPage(PdfDocument.PageInfo.Builder(EcgStripLayout.PAGE_WIDTH_PT, EcgStripLayout.PAGE_HEIGHT_PT, 1).create())
-            painter.draw(page.canvas, data)
-            document.finishPage(page)
+            painter.appendTo(document, data, context)
             val file = target(fileName)
             file.outputStream().use(document::writeTo)
             return file
@@ -261,4 +279,25 @@ class EcgPdfExporter(private val context: Context) {
             .putExtra(Intent.EXTRA_SUBJECT, subject)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+}
+
+internal fun EcgReportPainter.appendTo(document: PdfDocument, data: EcgReportData, context: Context) {
+    var overflow = false
+    val sheets = if (data.samples.isEmpty() || data.sampleRateHz <= 0) sequenceOf(data) else data.pages()
+    for (sheet in sheets) {
+        val printable = if (fits(sheet)) sheet else {
+            overflow = true
+            sheet.copy(recordingDetails = emptyList(), explanation = context.getString(com.heartline.datalayer.R.string.ecg_continue))
+        }
+        val page = document.startPage(PdfDocument.PageInfo.Builder(EcgStripLayout.PAGE_WIDTH_PT, EcgStripLayout.PAGE_HEIGHT_PT, document.pages.size + 1).create())
+        try { draw(page.canvas, printable) } finally { document.finishPage(page) }
+    }
+    if (overflow) drawSummary(document, data.title, buildString {
+        appendLine(data.recordedAt)
+        appendLine(data.result)
+        appendLine(data.explanation)
+        appendLine()
+        data.recordingDetails.forEach { (key, value) -> appendLine("$key · $value") }
+        appendLine(data.disclaimer)
+    })
 }

@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -136,7 +135,7 @@ fun BodyResultScreen(report: BodyReport, previous: BodyReport?, onDone: () -> Un
                 report.bmrKcal?.let { add(Stat(R.string.body_bmr, it.toFloat(), 0, "kcal", previous?.bmrKcal?.toFloat(), null)) }
                 report.fatFreeMassKg?.let { add(Stat(R.string.body_fat_free, it, 1, "kg", previous?.fatFreeMassKg, null)) }
             }
-            items(cards.size) { i -> StatCard(cards[i], color, animate) }
+            items(cards.size) { i -> StatCard(if (report.hasReference && report.reliable) cards[i] else cards[i].copy(range = null), color, animate) }
         }
     }
 }
@@ -178,7 +177,7 @@ private fun BodyHero(report: BodyReport, color: Color, animate: Boolean) {
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CenteredValue(
-                    "%.1f".format(report.bodyFatPercent * t),
+                    "%.1f".format(report.bodyFatPercent),
                     "%",
                     if (small) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayMedium,
                     MaterialTheme.typography.bodySmall,
@@ -193,18 +192,8 @@ private fun BodyHero(report: BodyReport, color: Color, animate: Boolean) {
                 Legend(WearColors.onSurfaceVariant, R.string.body_legend_other)
             }
         }
-        report.bodyType?.let { type ->
-            Box(
-                Modifier
-                    .padding(top = 6.dp)
-                    .graphicsLayer { alpha = t; scaleX = 0.8f + 0.2f * t; scaleY = 0.8f + 0.2f * t }
-                    .clip(RoundedCornerShape(50))
-                    .background(color.copy(alpha = 0.18f))
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-            ) {
-                Text(stringResource(type.label), style = MaterialTheme.typography.labelMedium, color = color)
-            }
-        }
+        if (!report.reliable) WatchNote(stringResource(R.string.body_verify_inputs), true)
+
     }
 }
 
@@ -235,7 +224,7 @@ private fun StatCard(stat: Stat, color: Color, animate: Boolean) {
             level?.let { Text(stringResource(it.label), style = MaterialTheme.typography.labelSmall, color = it.color) }
         }
         Row(verticalAlignment = Alignment.Bottom) {
-            val shown = stat.value * t
+            val shown = stat.value
             Text(
                 if (stat.decimals == 0) "${shown.roundToInt()}" else "%.${stat.decimals}f".format(shown),
                 style = MaterialTheme.typography.titleLarge,

@@ -33,6 +33,8 @@ import com.heartline.phone.ui.components.*
 import com.heartline.phone.ui.theme.HeartlineTheme
 import com.heartline.shared.model.Metric
 import com.heartline.shared.model.RecordSummary
+import com.heartline.shared.model.interpretEcg
+import com.heartline.datalayer.headline
 import com.heartline.shared.model.Temperature
 import org.koin.compose.koinInject
 
@@ -105,13 +107,13 @@ private fun GoalRing(metric: Metric, result: RecordSummary?, fahrenheit: Boolean
     val ink = colors.metric(metric)
     val progress by animateFloatAsState(if (result == null) 0f else 1f, tween(460), label = "check-in")
     val value = when (result) {
-        is RecordSummary.Ecg -> result.averageBpm?.let { "$it bpm" }
+        is RecordSummary.Ecg -> interpretEcg(result.result, result.metrics).headline()?.let { stringResource(it) } ?: result.bpm()?.let { "$it bpm" }
         is RecordSummary.BloodPressure -> "${result.systolic}/${result.diastolic}"
         is RecordSummary.Spo2 -> "${result.percent}%"
         is RecordSummary.Stress -> "${result.score}/100"
         is RecordSummary.SkinTemperature -> Temperature.format(result.skinCelsius.toDouble(), fahrenheit)
         is RecordSummary.HeartRate -> "${result.bpm} bpm"
-        is RecordSummary.BodyComposition -> "%.1f%%".format(result.bodyFatPercent)
+        is RecordSummary.BodyComposition -> if (com.heartline.shared.body.BodyCompositionCheck.unreliable(result)) stringResource(R.string.timeline_uncertain) else "%.1f%%".format(result.bodyFatPercent)
         null -> null
     }
     val status = stringResource(if (result == null) R.string.daily_pending else R.string.action_done)

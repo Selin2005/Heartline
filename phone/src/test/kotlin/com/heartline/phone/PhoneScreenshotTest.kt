@@ -5,6 +5,7 @@ package com.heartline.phone
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Scaffold
@@ -119,7 +120,7 @@ class PhoneScreenshotTest(private val theme: String) {
         HomeScreen(SampleData.home, listState = rememberLazyListState(initialFirstVisibleItemIndex = 3))
     }
 
-    @Test fun ecgHome() = shot("ecg_home") { EcgHomeScreen(SampleData.ecgList, onBack = {}) }
+    @Test fun ecgHome() = shot("ecg_home") { EcgHomeScreen(SampleData.ecgList, onShareLatest = {}, onBack = {}) }
 
     @Test fun ecgHistory() = shot("ecg_history") { EcgHistoryScreen(SampleData.ecgList, onBack = {}) }
 
@@ -127,8 +128,16 @@ class PhoneScreenshotTest(private val theme: String) {
 
     @Test fun ecgDetailAfib() = shot("ecg_detail_afib") { EcgDetailScreen(SampleData.ecgRecords[1], onBack = {}) }
 
+    @Test fun fastEcg() = shot("ecg_fast") { EcgDetailScreen(SampleData.fastEcg, onRepeat = {}, onBack = {}) }
+
+    @Test fun bodyCompact() = shot("body_compact", fontScale = 1.3f) {
+        Box(Modifier.width(320.dp)) {
+            BodyCompositionScreen(SampleData.body, onShare = {}, onBack = {}, animate = false)
+        }
+    }
+
     @Test fun ecgDetailRecordingDetails() = shot("ecg_detail_recording") {
-        EcgDetailScreen(SampleData.ecgRecords[0], onBack = {}, listState = rememberLazyListState(initialFirstVisibleItemIndex = 3))
+        EcgDetailScreen(SampleData.fastEcg, onRepeat = {}, onBack = {}, detailsOpen = true, listState = rememberLazyListState(initialFirstVisibleItemIndex = 5))
     }
 
     @Test fun homeWatchVersion() = shot("home_watch_version") {
@@ -141,7 +150,7 @@ class PhoneScreenshotTest(private val theme: String) {
 
     @Test fun ecgHomeEmpty() = shot("ecg_home_empty") { EcgHomeScreen(EcgListState(loading = false), onBack = {}) }
 
-    @Test fun heartRate() = shot("heart_rate") { HeartRateScreen(SampleData.heartRate, onBack = {}) }
+    @Test fun heartRate() = shot("heart_rate") { HeartRateScreen(SampleData.heartRate, onShare = { _, _ -> }, onBack = {}) }
 
     @Test fun heartRateEmpty() = shot("heart_rate_empty") { HeartRateScreen(HeartRateUi(), onBack = {}) }
 
@@ -170,10 +179,10 @@ class PhoneScreenshotTest(private val theme: String) {
 
     @Test fun alertsPostural() = shot("alerts_postural") { HistoryWithAlerts(listOf(SampleData.posturalAlert) + SampleData.alerts, alertsOnly = false) }
 
-    @Test fun bloodPressure() = shot("bp_home") { BpHomeScreen(SampleData.bpHome, onBack = {}) }
+    @Test fun bloodPressure() = shot("bp_home") { BpHomeScreen(SampleData.bpHome, onShare = {}, onBack = {}) }
 
     @Test fun bloodPressureAccuracy() = shot("bp_home_accuracy") {
-        BpHomeScreen(SampleData.bpHome, onBack = {}, listState = rememberLazyListState(initialFirstVisibleItemIndex = 3))
+        BpHomeScreen(SampleData.bpHome, onShare = {}, onBack = {}, listState = rememberLazyListState(initialFirstVisibleItemIndex = 3))
     }
 
     @Test fun bloodPressureUncalibrated() = shot("bp_home_uncalibrated") { BpHomeScreen(BpHomeUi(), onBack = {}) }
@@ -192,21 +201,21 @@ class PhoneScreenshotTest(private val theme: String) {
         BpCalibrationScreen(CalibrationUi(round = 3, phase = CalibrationUi.Phase.DONE, completedRounds = 3), onBack = {})
     }
 
-    @Test fun spo2() = shot("spo2") { MetricDetailScreen(SampleData.metricDetail(Metric.SPO2), onBack = {}) }
+    @Test fun spo2() = shot("spo2") { MetricDetailScreen(SampleData.metricDetail(Metric.SPO2), onShare = {}, onBack = {}) }
 
-    @Test fun skinTemperature() = shot("skin_temperature") { MetricDetailScreen(SampleData.metricDetail(Metric.SKIN_TEMPERATURE), onBack = {}) }
+    @Test fun skinTemperature() = shot("skin_temperature") { MetricDetailScreen(SampleData.metricDetail(Metric.SKIN_TEMPERATURE), onShare = {}, onBack = {}) }
 
-    @Test fun bodyComposition() = shot("body_composition") { BodyCompositionScreen(SampleData.body, onBack = {}, animate = false) }
+    @Test fun bodyComposition() = shot("body_composition") { BodyCompositionScreen(SampleData.body, onShare = {}, onBack = {}, animate = false) }
 
     @Test fun bodyCompositionMeasures() = shot("body_composition_measures") {
-        BodyCompositionScreen(SampleData.body, onBack = {}, animate = false, listState = rememberLazyListState(initialFirstVisibleItemIndex = 3))
+        BodyCompositionScreen(SampleData.body, onShare = {}, onBack = {}, animate = false, listState = rememberLazyListState(initialFirstVisibleItemIndex = 3), advancedOpen = true)
     }
 
     @Test fun bodyCompositionMore() = shot("body_composition_more") {
-        BodyCompositionScreen(SampleData.body, onBack = {}, animate = false, listState = rememberLazyListState(initialFirstVisibleItemIndex = 8), advancedOpen = true)
+        BodyCompositionScreen(SampleData.body, onShare = {}, onBack = {}, animate = false, listState = rememberLazyListState(initialFirstVisibleItemIndex = 5), advancedOpen = true)
     }
 
-    @Test fun stress() = shot("stress") { MetricDetailScreen(SampleData.metricDetail(Metric.STRESS), onBack = {}) }
+    @Test fun stress() = shot("stress") { MetricDetailScreen(SampleData.metricDetail(Metric.STRESS), onShare = {}, onBack = {}) }
 
     private val profileToday = java.time.LocalDate.of(2026, 9, 24)
 
@@ -257,7 +266,7 @@ class PhoneScreenshotTest(private val theme: String) {
 
     @Composable
     private fun Measure(ui: com.heartline.phone.measure.MeasureUi) =
-        com.heartline.phone.ui.measure.MeasureScreen(ui, ui.metric, com.heartline.phone.ui.measure.MeasureActions(), onBack = {}, animate = false, frameMs = 1_350L)
+        com.heartline.phone.ui.measure.MeasureScreen(ui, ui.metric, com.heartline.phone.ui.measure.MeasureActions(onShare = {}), onBack = {}, animate = false, frameMs = 1_350L)
 
     @Test fun measureStarting() = shot("measure_starting") { Measure(measuring(Metric.SPO2, com.heartline.phone.measure.MeasureStep.WAITING_WATCH)) }
 
@@ -493,6 +502,10 @@ class PhoneScreenshotTest(private val theme: String) {
     @Test fun shareSheet() = shot("share_sheet") {
         Box(Modifier.background(HeartlineTheme.colors.surface).padding(top = 24.dp)) {
             com.heartline.phone.ui.share.ShareSheetContent(
+                title = "ECG",
+                subtitle = "Sep 24, 2026 · 9:41 AM · Inconclusive",
+                accent = HeartlineTheme.colors.ecg,
+                draft = { _, _ -> "104 bpm" },
                 defaultName = "Heartline_ECG_2026-09-24_09-41",
                 person = "Sara Karimi",
                 personalName = "Heartline_ECG_Sara-Karimi_2026-09-24_09-41",
@@ -502,6 +515,25 @@ class PhoneScreenshotTest(private val theme: String) {
                     com.heartline.phone.ui.share.FormatOption("Image", "png"),
                     com.heartline.phone.ui.share.FormatOption("Text", "txt"),
                 ),
+                onReview = {},
+            )
+        }
+    }
+
+    @Test fun shareSheetCompact() = shot("share_sheet_compact", fontScale = 1.3f) {
+        Box(Modifier.width(320.dp).background(HeartlineTheme.colors.surface)) {
+            com.heartline.phone.ui.share.ShareSheetContent(
+                title = "Blood oxygen",
+                subtitle = "Sep 24, 2026 · 9:41 AM · 97%",
+                defaultName = "Heartline_SPO2_2026-09-24_09-41",
+                accent = HeartlineTheme.colors.spo2,
+                formats = listOf(
+                    com.heartline.phone.ui.share.FormatOption("PDF", "pdf"),
+                    com.heartline.phone.ui.share.FormatOption("Image", "png"),
+                    com.heartline.phone.ui.share.FormatOption("Text", "txt"),
+                ),
+                initialFormat = 2,
+                draft = { _, _ -> "Blood oxygen · 97%\nPulse · 65 bpm" },
                 onReview = {},
             )
         }

@@ -39,6 +39,8 @@ import com.heartline.phone.ui.components.MetricValue
 import com.heartline.phone.ui.components.MiniWave
 import com.heartline.phone.ui.components.ReachabilityScaffold
 import com.heartline.phone.ui.components.ResultBadge
+import com.heartline.phone.report.interpretation
+import com.heartline.datalayer.headline
 import com.heartline.phone.ui.components.RoundedCard
 import com.heartline.phone.ui.components.gutter
 import com.heartline.phone.ui.components.icon
@@ -137,6 +139,7 @@ fun HomeScreen(
                 if (latest == null) {
                     SmallCaption(stringResource(R.string.ecg_empty_title))
                 } else {
+                    latest.interpretation.headline()?.let { Text(stringResource(it), color = HeartlineTheme.colors.onBackground) }
                     ResultBadge(latest.result)
                     latest.averageBpm?.let {
                         Spacer(Modifier.height(4.dp))

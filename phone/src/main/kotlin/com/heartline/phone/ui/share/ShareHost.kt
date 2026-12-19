@@ -3,6 +3,7 @@
 
 package com.heartline.phone.ui.share
 
+import androidx.compose.ui.graphics.toArgb
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -65,7 +66,13 @@ data class ShareRequest(
     val text: (prompt: String, person: String?) -> String,
     /** Offer AI apps (not for raw data exports). */
     val allowAi: Boolean = true,
-)
+    val title: String = kind,
+    val subtitle: String = "",
+    val metric: com.heartline.shared.model.Metric? = com.heartline.shared.model.Metric.entries.find { it.name == kind },
+    val trend: ExportTrend? = null,
+) {
+    internal val preferenceKey get() = if (kind == "AfterGettingUp") kind else metric?.name ?: kind
+}
 
 class ShareViewModel(private val settings: SettingsRepository, profiles: ProfileRepository) : ViewModel() {
     val sharing: StateFlow<SettingsRepository.SharingPrefs> = settings.sharing.stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.SharingPrefs())
@@ -82,6 +89,7 @@ class ShareViewModel(private val settings: SettingsRepository, profiles: Profile
         private set
 
     internal fun open(value: ShareRequest) {
+        if (busy || request != null) return
         started = LocalDateTime.now()
         request = value
     }
@@ -98,10 +106,10 @@ class ShareViewModel(private val settings: SettingsRepository, profiles: Profile
     }
 
     internal fun prepare(context: Context, choice: ShareSelection, format: ShareFormat) {
-        if (busy) return
+        if (busy || preview != null) return
         val req = request ?: return
-        val person = profile.value?.reportName(sharing.value.reportName)?.takeIf { choice.includeName }
-        val subject = profile.value?.takeIf { choice.includeAge }
+        val person = profile.value?.reportName(sharing.value.reportName)?.takeIf { choice.includeName && !format.raw }
+        val subject = profile.value?.takeIf { choice.includeAge && !format.raw }
         val prompt = ResultSummary.prompt(context.resources, sharing.value.prompt)
         val fileName = FileNames.sanitize(choice.fileName, format.extension, FileNames.default(req.kind, null, started))
         busy = true
@@ -111,12 +119,18 @@ class ShareViewModel(private val settings: SettingsRepository, profiles: Profile
                     val raw = format.raw
                     val age = subject?.age()?.let { context.resources.getQuantityString(R.plurals.profile_age, it, it) }
                     val identity = listOfNotNull(person, age).joinToString(", ").ifBlank { null }
-                    val summary = if (raw) "" else req.text("", identity).trim()
-                    val aiText = if (raw || !req.allowAi) "" else req.text(prompt, identity).trim()
+                    val edited = choice.editedText?.takeIf { format.extension == "txt" }
+                    val summary = if (raw) "" else edited ?: req.text("", identity).trim()
+                    val aiText = when {
+                        raw || !req.allowAi -> ""
+                        choice.assistant -> summary
+                        edited != null -> "$prompt\n\n$summary"
+                        else -> req.text(prompt, identity).trim()
+                    }
                     // A previous URI grant must never confer access to a later file with the same name.
-                    val temp = format.build("${UUID.randomUUID()}.${format.extension}", person, subject)
-                    check(temp.length() > 0)
-                    if (format.extension == "json" && temp.length() == 2L && temp.readText() == "{}") {
+                    val unique = "${UUID.randomUUID()}.${format.extension}"
+                    val temp = if (edited != null) textFile(context, unique, summary) else format.build(unique, person, subject)
+                    if (temp.length() == 0L || (format.extension == "json" && temp.length() == 2L && temp.readText() == "{}")) {
                         temp.delete()
                         throw NoData()
                     }
@@ -127,6 +141,8 @@ class ShareViewModel(private val settings: SettingsRepository, profiles: Profile
                     } finally {
                         temp.delete()
                     }
+                    if (!raw && !choice.assistant) context.getSharedPreferences("share_formats", Context.MODE_PRIVATE)
+                        .edit().putString(req.preferenceKey, format.extension).apply()
                     PreparedReport(file, format.mime, summary, aiText)
                 }
             } catch (e: CancellationException) {
@@ -140,6 +156,7 @@ class ShareViewModel(private val settings: SettingsRepository, profiles: Profile
     }
 
     internal fun save(context: Context, uri: Uri, file: File) {
+        if (busy || preview?.file != file) return
         busy = true
         viewModelScope.launch {
             try {
@@ -185,20 +202,45 @@ internal data class PreparedReport(val file: File, val mime: String, val summary
     }
 }
 
+private fun textFile(context: Context, filename: String, text: String): File {
+    val file = File(File(context.cacheDir, "reports").apply { mkdirs() }, filename)
+    try {
+        file.writeText(text)
+        return file
+    } catch (failure: Exception) {
+        file.delete()
+        throw failure
+    }
+}
+
+internal fun List<ShareFormat>.preferredIndex(extension: String?) =
+    indexOfFirst { !it.raw && it.extension == extension }.coerceAtLeast(0)
+
 /** Put human-readable formats first. Sensitive machine exports are always separately labelled. */
-internal fun ShareRequest.options(context: Context): List<ShareFormat> {
+internal fun ShareRequest.options(context: Context, accent: Int = android.graphics.Color.WHITE): List<ShareFormat> {
     if (!allowAi) return formats
     val offered = formats.toMutableList()
-    if (offered.none { it.extension == "pdf" }) {
-        val title = context.getString(if (kind == "BloodPressure") R.string.metric_bp else R.string.metric_hr)
-        offered.add(0, summaryPdf(context, title, text("", null).trim()))
+    if (offered.none { it.extension == "pdf" }) offered.add(0, summaryPdf(context, title, text("", null).trim(), trend))
+    fun body(name: String?, profile: UserProfile?): String {
+        val age = profile?.age()?.let { context.resources.getQuantityString(R.plurals.profile_age, it, it) }
+        return text("", listOfNotNull(name, age).joinToString(", ").ifBlank { null }).trim()
+    }
+    if (offered.none { it.extension == "png" }) {
+        offered += ShareFormat("png", "image/png", R.string.share_format_image) { filename, name, profile ->
+            File(File(context.cacheDir, "reports").apply { mkdirs() }, filename).also { file ->
+                val full = body(name, profile)
+                val excerpt = full.lineSequence().take(64).joinToString("\n").take(2200)
+                val imageText = if (excerpt == full) full else {
+                    val completeLines = if (full.getOrNull(excerpt.length) == '\n') excerpt else excerpt.substringBeforeLast('\n', "")
+                    "$completeLines\n\n${context.getString(R.string.result_excerpt)}\n${context.getString(R.string.not_a_diagnosis)}"
+                }
+                resultImage(file, title, imageText, accent, trend)
+            }
+        }
     }
     if (offered.none { it.extension == "txt" }) {
         offered += ShareFormat("txt", "text/plain", R.string.review_text) { filename, name, profile ->
-            val age = profile?.age()?.let { context.resources.getQuantityString(R.plurals.profile_age, it, it) }
-            val subject = listOfNotNull(name, age).joinToString(", ").ifBlank { null }
-            val dir = File(context.cacheDir, "reports").apply { mkdirs() }
-            File(dir, filename).apply { writeText(text("", subject).trim()) }
+            textFile(context, filename, body(name, profile))
         }
     }
     return offered.sortedBy { it.raw }
@@ -231,7 +273,12 @@ fun rememberShareSheet(vm: ShareViewModel = koinViewModel()): (ShareRequest) -> 
         }
     }
     vm.request?.let { request ->
-        val formats = remember(request) { request.options(app) }
+        val colors = HeartlineTheme.colors
+        val accent = request.metric?.let(colors::metric) ?: colors.primary
+        val formats = remember(request, accent) { request.options(app, accent.toArgb()) }
+        val preferred = remember(request) {
+            formats.preferredIndex(app.getSharedPreferences("share_formats", Context.MODE_PRIVATE).getString(request.preferenceKey, null))
+        }
         val preview = vm.preview
         val person = profile?.reportName(prefs.reportName)
         var pendingAi by remember { mutableStateOf<AiTarget?>(null) }
@@ -240,12 +287,21 @@ fun rememberShareSheet(vm: ShareViewModel = koinViewModel()): (ShareRequest) -> 
         ModalBottomSheet(
             onDismissRequest = { if (!vm.busy && pendingPath == null) vm.close() },
             sheetState = state,
-            containerColor = HeartlineTheme.colors.surface,
+            containerColor = androidx.compose.ui.graphics.Color(0xFF101010),
+            contentColor = colors.onBackground,
         ) {
             when {
                 vm.busy -> LinearProgressIndicator()
                 preview == null -> optionsState.SaveableStateProvider("options") {
                     ShareSheetContent(
+                        title = request.title,
+                        subtitle = request.subtitle,
+                        accent = accent,
+                        initialFormat = preferred,
+                        overview = request.kind == "Overview",
+                        draft = if (!request.allowAi) null else { ai, identity ->
+                            request.text(if (ai) ResultSummary.prompt(app.resources, prefs.prompt) else "", identity).trim()
+                        },
                         defaultName = FileNames.default(request.kind, null, vm.started),
                         personalName = FileNames.default(request.kind, person, vm.started),
                         person = person,
@@ -263,7 +319,8 @@ fun rememberShareSheet(vm: ShareViewModel = koinViewModel()): (ShareRequest) -> 
                         report = preview,
                         targets = targets,
                         onEdit = { vm.edit() },
-                        onSave = {
+                        onSave = saveAction@{
+                            if (pendingPath != null || vm.busy || vm.preview !== preview) return@saveAction
                             launch {
                                 pendingPath = preview.file.absolutePath
                                 save.launch(
@@ -274,7 +331,8 @@ fun rememberShareSheet(vm: ShareViewModel = koinViewModel()): (ShareRequest) -> 
                                 )
                             }
                         },
-                        onShare = {
+                        onShare = shareAction@{
+                            if (pendingPath != null || vm.busy || vm.preview !== preview) return@shareAction
                             launch {
                                 context.startActivity(preview.intent(context))
                                 vm.close(sent = true)
@@ -288,11 +346,12 @@ fun rememberShareSheet(vm: ShareViewModel = koinViewModel()): (ShareRequest) -> 
                             target.label,
                             preview.aiText,
                             attached,
-                            onConfirm = {
+                            onConfirm = confirm@{ message ->
+                                if (pendingAi == null || vm.busy || vm.preview !== preview) return@confirm
                                 pendingAi = null
                                 launch {
                                     val file = preview.file.takeIf { attached }
-                                    context.startActivity(AiShare.intent(context, target, preview.aiText, file, preview.mime))
+                                    context.startActivity(AiShare.intent(context, target, message, file, preview.mime))
                                     vm.close(sent = attached)
                                 }
                             },

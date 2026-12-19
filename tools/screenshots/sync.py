@@ -76,6 +76,7 @@ PHONE = [
         ("ecg_home", "ECG overview"),
         ("ecg_home_empty", "ECG overview, no recordings yet"),
         ("ecg_history", "History"),
+        ("ecg_fast", "Fast rhythm and classification limits"),
         ("ecg_detail_sinus", "Recording: sinus rhythm"),
         ("ecg_detail_afib", "Recording: signs of AFib"),
         ("ecg_detail_recording", "Recording details"),
@@ -120,8 +121,9 @@ PHONE = [
     ]),
     ("body-composition", "Body composition", "Body fat, muscle, water and body type, with trends and ranges.", [
         ("body_composition", "Body composition"),
+        ("body_compact", "Body composition at larger text sizes"),
         ("body_composition_measures", "All measures"),
-        ("body_composition_more", "Ranges and body type"),
+        ("body_composition_more", "Reference ranges and sensor details"),
     ]),
     ("settings", "Settings, updates and sharing", "Settings, updates, what's new, diagnostics, sharing, help and about.", [
         ("settings", "Settings"),
@@ -137,6 +139,7 @@ PHONE = [
         ("update_up_to_date", "Up to date"),
         ("whats_new", "What's new after an update"),
         ("share_sheet", "Share a result, with AI apps"),
+        ("share_sheet_compact", "Editable text on a narrow screen"),
         ("share_sheet_no_ai", "Share a result, no AI apps installed"),
         ("diagnostics", "Help & diagnostics: export the phone's and watch's logs"),
         ("diagnostics_saved", "Logs saved as two files"),

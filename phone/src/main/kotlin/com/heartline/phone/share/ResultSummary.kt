@@ -12,7 +12,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import com.heartline.phone.R
 import com.heartline.phone.report.EcgDetailRows
-import com.heartline.phone.ui.components.explanation
+import com.heartline.phone.report.interpretation
+import com.heartline.phone.report.detailMetrics
+import com.heartline.phone.report.explain
 import com.heartline.phone.ui.components.label
 import com.heartline.phone.ui.model.BpHomeUi
 import com.heartline.phone.ui.model.EcgRecordUi
@@ -39,9 +41,9 @@ object ResultSummary {
         appendLine("${res.getString(R.string.ai_recorded)}: ${record.reportTime}")
         record.summaryBpm?.let { appendLine("${res.getString(R.string.ecg_avg_hr)}: $it bpm") }
         record.waveNote?.let { appendLine(res.getString(it)) }
-        record.displayMetrics?.let { m -> EcgDetailRows.rows(res, m).forEach { (k, v) -> appendLine("$k: $v") } }
+        record.detailMetrics?.let { m -> EcgDetailRows.rows(res, m).forEach { (k, v) -> appendLine("$k: $v") } }
         if (record.symptoms.isNotEmpty()) appendLine("${res.getString(R.string.ecg_symptoms)}: ${record.symptoms.joinToString { res.getString(it.label) }}")
-        appendLine("${res.getString(R.string.ai_about_result)}: ${res.getString(record.result.explanation)}")
+        appendLine("${res.getString(R.string.ai_about_result)}: ${record.interpretation.explain(res)}")
         appendLine()
         append(res.getString(R.string.ai_disclaimer))
     }

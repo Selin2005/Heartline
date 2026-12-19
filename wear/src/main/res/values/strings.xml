@@ -454,4 +454,5 @@
     <string name="diag_logs_on">On · %1$s kept (50 MB at most)</string>
     <string name="diag_logs_hint">Change and export them in Heartline on your phone: Settings → Help &amp; diagnostics.</string>
     <string name="watch_oxygen_recheck">Rest and repeat while still. If it stays low, seek medical advice. For severe symptoms, seek emergency help now.</string>
+    <string name="body_verify_inputs">Check height and weight before comparing this estimate.</string>
 </resources>

@@ -3,7 +3,8 @@
 
 package com.heartline.phone.ui.bp
 
-import androidx.compose.foundation.Canvas
+import com.heartline.phone.ui.components.ValueTrend
+import com.heartline.shared.model.TrendPoint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +22,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -37,11 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -59,10 +55,8 @@ import com.heartline.phone.ui.components.MetricValue
 import com.heartline.phone.ui.components.PillButton
 import com.heartline.phone.ui.components.ReachabilityScaffold
 import com.heartline.phone.ui.components.RoundedCard
-import com.heartline.phone.ui.components.SectionHeader
 import com.heartline.phone.ui.components.StatColumn
 import com.heartline.phone.ui.components.TonalPillButton
-import com.heartline.phone.ui.components.describe
 import com.heartline.phone.ui.components.gutter
 import com.heartline.phone.ui.components.icon
 import com.heartline.phone.ui.model.BpHomeUi
@@ -123,50 +117,52 @@ fun BpHomeScreen(
         listState = listState,
         actions = { if (onShare != null && state.latest != null) ShareAction(onShare) },
     ) {
-        item {
-            RoundedCard(Modifier.gutter()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        if (state.calibrated) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                        contentDescription = null,
-                        tint = if (state.calibrated) colors.statusNormal else colors.statusWarn,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            stringResource(if (state.calibrated) R.string.bp_calibrated else R.string.bp_needs_calibration),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.onBackground,
+        fun androidx.compose.foundation.lazy.LazyListScope.calibration() {
+            item {
+                RoundedCard(Modifier.gutter()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            if (state.calibrated) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = if (state.calibrated) colors.statusNormal else colors.statusWarn,
                         )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(if (state.calibrated) R.string.bp_calibrated else R.string.bp_needs_calibration),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.onBackground,
+                            )
+                            Text(
+                                if (state.calibrated) stringResource(R.string.bp_days_left, state.daysLeft) else stringResource(R.string.bp_calibration_why),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    state.calibrationSpan?.let { span ->
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            if (state.calibrated) stringResource(R.string.bp_days_left, state.daysLeft) else stringResource(R.string.bp_calibration_why),
+                            pluralStringResource(R.plurals.bp_calibration_span, state.cuffChecksInCalibration, span.first, span.last, state.cuffChecksInCalibration),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
                     }
-                }
-                state.calibrationSpan?.let { span ->
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        pluralStringResource(R.plurals.bp_calibration_span, state.cuffChecksInCalibration, span.first, span.last, state.cuffChecksInCalibration),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(14.dp))
-                if (state.calibrated) {
-                    onMeasureOnWatch?.let { measure ->
-                        PillButton(stringResource(R.string.action_measure_now), onClick = measure, color = colors.bp)
+                    Spacer(Modifier.height(14.dp))
+                    if (state.calibrated) {
+                        TonalPillButton(stringResource(R.string.bp_recalibrate), onClick = onCalibrate)
                         Spacer(Modifier.height(8.dp))
+                        TonalPillButton(stringResource(R.string.bp_profile_title), onClick = { editingProfile = true })
+                    } else {
+                        // The watch never measures without a valid calibration: this is the only way forward.
+                        PillButton(stringResource(R.string.bp_calibrate_first), onClick = onCalibrate, color = colors.bp)
                     }
-                    TonalPillButton(stringResource(R.string.bp_recalibrate), onClick = onCalibrate)
-                    Spacer(Modifier.height(8.dp))
-                    TonalPillButton(stringResource(R.string.bp_profile_title), onClick = { editingProfile = true })
-                } else {
-                    // The watch never measures without a valid calibration: this is the only way forward.
-                    PillButton(stringResource(R.string.bp_calibrate_first), onClick = onCalibrate, color = colors.bp)
                 }
             }
+        }
+        if (!state.calibrated) calibration()
+        if (state.calibrated && onMeasureOnWatch != null) {
+            item { PillButton(stringResource(R.string.action_measure_now), onClick = onMeasureOnWatch, color = colors.bp, modifier = Modifier.gutter()) }
         }
         if (state.drift != null || state.recalibrate) {
             item {
@@ -226,7 +222,7 @@ fun BpHomeScreen(
                     Spacer(Modifier.height(12.dp))
                     BpTrendChart(
                         state.readings.take(14).reversed(),
-                        Modifier.fillMaxWidth().height(140.dp).describe(stringResource(R.string.a11y_bp_chart, state.readings.take(14).size)),
+                        Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(14.dp))
                     Row {
@@ -265,6 +261,7 @@ fun BpHomeScreen(
                 }
             }
         }
+        if (state.calibrated) calibration()
         onHistory?.let { open -> item { TonalPillButton(stringResource(R.string.tab_history), open, Modifier.gutter()) } }
         item {
             Text(
@@ -367,26 +364,12 @@ fun CategoryScale(category: BpCategory) {
     }
 }
 
-/** Each reading as a vertical bar from diastolic to systolic. */
 @Composable
 fun BpTrendChart(readings: List<BpReadingUi>, modifier: Modifier = Modifier) {
-    val colors = HeartlineTheme.colors
-    Canvas(modifier) {
-        for (i in 0..3) drawLine(colors.divider, Offset(0f, size.height * i / 3), Offset(size.width, size.height * i / 3), 1f)
-        if (readings.isEmpty()) return@Canvas
-        val lo = (readings.minOf { it.diastolic } - 10).toFloat()
-        val hi = (readings.maxOf { it.systolic } + 10).toFloat()
-        fun y(v: Int) = size.height - (v - lo) / (hi - lo) * size.height
-        val slot = size.width / maxOf(readings.size, 7)
-        readings.forEachIndexed { i, r ->
-            val x = i * slot + slot / 2
-            drawLine(colors.bp, Offset(x, y(r.diastolic)), Offset(x, y(r.systolic)), strokeWidth = slot * 0.35f, cap = StrokeCap.Round)
-        }
-        // Reference line at 120 mmHg.
-        if (120f in lo..hi) {
-            drawRoundRect(colors.statusNormal.copy(alpha = 0.5f), Offset(0f, y(120) - 1f), Size(size.width, 2f), CornerRadius(1f))
-        }
-    }
+    ValueTrend(readings.mapIndexed { i, r ->
+        TrendPoint(r.atMs.takeIf { it > 0 } ?: i.toLong(), r.systolic.toFloat(), "mmHg",
+            lower = r.diastolic.toFloat(), label = "${r.date} · ${r.time}")
+    }, HeartlineTheme.colors.bp, modifier = modifier)
 }
 
 @Composable

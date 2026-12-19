@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.stateIn
 data class BodyEntryUi(val id: String, val atMs: Long, val date: String, val time: String, val report: BodyReport)
 
 /** What the trend chart can plot. */
-enum class BodyTrend { WEIGHT, BODY_FAT, MUSCLE, FAT_MASS }
+enum class BodyTrend { WEIGHT, BODY_FAT, MUSCLE, FAT_MASS, WATER }
 
 /** Time span of the trend chart. */
 enum class BodySpan(val days: Int?) { MONTH(30), QUARTER(91), YEAR(365), ALL(null) }
@@ -36,7 +36,7 @@ data class BodyDetailUi(val entries: List<BodyEntryUi> = emptyList(), val profil
     fun points(trend: BodyTrend, span: BodySpan): List<Pair<Long, Float>> {
         val end = latest?.atMs ?: return emptyList()
         val from = span.days?.let { end - it * 86_400_000L } ?: Long.MIN_VALUE
-        return entries.filter { it.atMs >= from }.mapNotNull { e -> trend.of(e.report)?.let { e.atMs to it } }.reversed()
+        return entries.filter { it.atMs >= from && it.report.reliable }.mapNotNull { e -> trend.of(e.report)?.let { e.atMs to it } }.reversed()
     }
 
     /** Change of [trend] over [span]: last minus first point, or null with fewer than two points. */
@@ -48,12 +48,13 @@ fun BodyTrend.of(r: BodyReport): Float? = when (this) {
     BodyTrend.BODY_FAT -> r.bodyFatPercent
     BodyTrend.MUSCLE -> r.skeletalMuscleKg
     BodyTrend.FAT_MASS -> r.fatMassKg
+    BodyTrend.WATER -> r.bodyWaterKg
 }
 
 object BodyFormat {
     fun entries(records: List<StoredRecord>, profile: UserProfile?, formatter: RecordFormatter): List<BodyEntryUi> = records.mapNotNull { r ->
         val s = r.summary as? RecordSummary.BodyComposition ?: return@mapNotNull null
-        val report = BodyComposition.report(s, profile?.calcSex, profile?.age(), profile?.weightKg, profile?.heightCm)
+        val report = BodyComposition.report(s, profile?.calcSex, profile?.age())
         BodyEntryUi(r.id, r.entity.startedAtMs, formatter.date(r.entity.startedAtMs), formatter.time(r.entity.startedAtMs), report)
     }
 }

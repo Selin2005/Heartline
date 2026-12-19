@@ -3,6 +3,8 @@
 
 package com.heartline.phone.ui.history
 
+import com.heartline.phone.report.explain
+import com.heartline.shared.model.interpretEcg
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -40,7 +42,9 @@ internal fun Guidance(summary: RecordSummary, modifier: Modifier = Modifier, onR
     val reason = guidanceFor(summary) ?: return
     val context = LocalContext.current
     val colors = HeartlineTheme.colors
-    val instruction = stringResource(when (reason) {
+    val instruction = if (summary is RecordSummary.Ecg) {
+        interpretEcg(summary.result, summary.metrics, summary.averageBpm ?: summary.metrics?.averageBpm).explain(context.resources)
+    } else stringResource(when (reason) {
         GuidanceReason.OXYGEN_SIGNAL -> R.string.guide_signal
         GuidanceReason.OXYGEN_LOW -> R.string.guide_oxygen
         GuidanceReason.PULSE_CONTEXT -> R.string.guide_heart
@@ -51,7 +55,8 @@ internal fun Guidance(summary: RecordSummary, modifier: Modifier = Modifier, onR
         GuidanceReason.ECG_REVIEW -> R.string.guide_ecg
     })
     val value = summary.displayValue(context.resources, false)
-    val prompt = stringResource(R.string.guide_prompt, value, instruction)
+    val prompt = stringResource(R.string.guide_prompt, value, instruction) +
+        if (summary is RecordSummary.Ecg && summary.metrics != null) "\n" + stringResource(com.heartline.datalayer.R.string.ecg_quality_score, requireNotNull(summary.metrics).qualityScore) else ""
     var open by remember(summary) { mutableStateOf(false) }
     Column(modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (reason == GuidanceReason.OXYGEN_LOW) Text(instruction, color = colors.statusWarn)

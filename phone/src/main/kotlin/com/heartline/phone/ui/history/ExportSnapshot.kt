@@ -23,6 +23,7 @@ import com.heartline.phone.notify.PhoneNotifier
 import com.heartline.phone.report.EcgReportBuilder
 import com.heartline.phone.report.EcgReportData
 import com.heartline.phone.report.EcgReportPainter
+import com.heartline.phone.report.appendTo
 import com.heartline.phone.ui.components.label
 import com.heartline.phone.ui.model.RecordFormatter
 import com.heartline.phone.ui.share.ShareFormat
@@ -118,15 +119,7 @@ internal data class ExportSnapshot(
                     if (waves && metric == Metric.ECG) for (row in group) {
                         val record = row.record ?: continue
                         val data = builder.data(formatter.ecg(record, records.displayWave(record)), profile, name)
-                        if (data.samples.isEmpty()) {
-                            drawSummary(document, data.title, data.recordedAt + "\n" + data.result + "\nWaveform unavailable")
-                        } else {
-                            val painter = EcgReportPainter()
-                            for (strip in data.pages()) {
-                                val page = document.startPage(PdfDocument.PageInfo.Builder(EcgStripLayout.PAGE_WIDTH_PT, EcgStripLayout.PAGE_HEIGHT_PT, document.pages.size + 1).create())
-                                try { painter.draw(page.canvas, strip) } finally { document.finishPage(page) }
-                            }
-                        }
+                        EcgReportPainter().appendTo(document, data, context)
                     }
                 }
                 try {
@@ -138,7 +131,7 @@ internal data class ExportSnapshot(
             } finally { document.close() }
             file
         }
-        return ShareRequest("Overview", listOf(pdf), text = { prompt, person -> listOfNotNull(prompt, person, title, overview).joinToString("\n") })
+        return ShareRequest("Overview", listOf(pdf), title = title, subtitle = period.label(), text = { prompt, person -> listOfNotNull(prompt, person, title, overview).joinToString("\n") })
     }
 }
 

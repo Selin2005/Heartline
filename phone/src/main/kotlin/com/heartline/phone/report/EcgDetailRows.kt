@@ -7,7 +7,8 @@ import android.content.res.Resources
 import com.heartline.phone.R
 import com.heartline.phone.ui.components.label
 import com.heartline.shared.model.EcgMetrics
-import com.heartline.shared.model.EcgNote
+import com.heartline.datalayer.headline
+import com.heartline.shared.model.interpretEcg
 import com.heartline.shared.model.EcgPoorReason
 import java.time.Instant
 import java.time.ZoneId
@@ -45,9 +46,10 @@ object EcgDetailRows {
         m.rmssdMs?.let { add(res.getString(R.string.ecg_detail_rmssd) to res.getString(R.string.value_ms, it)) }
         add(res.getString(R.string.ecg_detail_quality) to "${m.qualityScore}/100")
         if (m.poorReason != EcgPoorReason.NONE) add(res.getString(R.string.ecg_detail_why) to res.getString(reason(m.poorReason)))
-        note(m.note)?.let { add(res.getString(R.string.ecg_detail_note) to res.getString(it)) }
+        val interpretation = interpretEcg(null, m)
+        interpretation.headline()?.let { add(res.getString(R.string.ecg_detail_note) to res.getString(it)) }
         m.prMs?.let { add(res.getString(R.string.ecg_detail_pr) to res.getString(R.string.value_ms, it)) }
-        if (m.longPr) add(res.getString(R.string.ecg_detail_note) to res.getString(R.string.ecg_note_long_pr))
+        if (interpretation.prolongedPr) add(res.getString(R.string.ecg_detail_note) to res.getString(R.string.ecg_note_long_pr))
         m.secondOpinion?.let { add(res.getString(R.string.ecg_detail_second_opinion) to res.getString(it.label)) }
         add(res.getString(R.string.ecg_detail_sampling) to res.getString(R.string.value_hz, m.sampleRateHz.roundToInt()))
     }
@@ -59,23 +61,6 @@ object EcgDetailRows {
         }
         val total = res.getString(R.string.value_seconds_1, m.noiseSec)
         return if (parts.isEmpty()) total else "$total (${parts.joinToString(", ")})"
-    }
-
-    fun note(n: EcgNote): Int? = when (n) {
-        EcgNote.NONE -> null
-        EcgNote.EXTRA_BEATS -> R.string.ecg_note_extra_beats
-        EcgNote.FREQUENT_EXTRA_BEATS -> R.string.ecg_note_frequent_extra_beats
-        EcgNote.IRREGULAR_PATTERN -> R.string.ecg_note_irregular_pattern
-        EcgNote.NO_CLEAR_P_WAVE -> R.string.ecg_note_no_p_wave
-        EcgNote.RATE_ABOVE_150 -> R.string.ecg_note_rate_above_150
-        EcgNote.FAST_REGULAR -> R.string.ecg_note_fast_regular
-        EcgNote.PAUSES -> R.string.ecg_note_pauses
-        EcgNote.NOISY_RHYTHM -> R.string.ecg_note_noisy_rhythm
-        EcgNote.EXTRA_BEATS_UPPER -> R.string.ecg_note_extra_beats_upper
-        EcgNote.EXTRA_BEATS_LOWER -> R.string.ecg_note_extra_beats_lower
-        EcgNote.EXTRA_BEATS_BOTH -> R.string.ecg_note_extra_beats_both
-        EcgNote.SINUS_FAST -> R.string.ecg_note_sinus_fast
-        EcgNote.SINUS_SLOW -> R.string.ecg_note_sinus_slow
     }
 
     fun reason(r: EcgPoorReason): Int = when (r) {

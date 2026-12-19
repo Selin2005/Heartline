@@ -71,7 +71,9 @@ data class BodyReport(
     val bmrKcal: Int?,
     val impedanceOhm: Float?,
     val phaseAngleDeg: Float?,
-    val ranges: BodyRanges
+    val ranges: BodyRanges,
+    val hasReference: Boolean = true,
+    val reliable: Boolean = true
 ) {
     val fatLevel: BodyLevel get() = ranges.bodyFat.level(bodyFatPercent)
     val muscleLevel: BodyLevel? get() = skeletalMusclePercent?.let { ranges.muscle.level(it) }
@@ -79,9 +81,11 @@ data class BodyReport(
 
     /** Shares of body weight for the composition ring: fat, muscle, water outside muscle is not separable, so "other" is the rest. */
     val shares: List<Float>? get() {
+        if (!reliable) return null
         val w = weightKg?.takeIf { it > 0 } ?: return null
         val fat = (fatMassKg ?: return null) / w
         val muscle = (skeletalMuscleKg ?: return null) / w
+        if (fat + muscle > 1f || fat < 0 || muscle < 0) return null
         return listOf(fat, muscle, (1f - fat - muscle).coerceAtLeast(0f))
     }
 }
@@ -153,13 +157,28 @@ object BodyComposition {
             impedanceOhm = s.impedanceOhm,
             // The SDK reports the impedance angle as −90…0 degrees; the phase angle is its magnitude.
             phaseAngleDeg = s.phaseAngleDeg?.let { abs(it) }?.takeIf { it > 0f },
-            ranges = ranges(sex, age)
+            ranges = ranges(sex, age),
+            hasReference = sex != null && age != null && age >= 18,
+            reliable = !BodyCompositionCheck.unreliable(s)
         )
     }
 }
 
 /** Results the body-composition sensor gives when its input doesn't fit the body. */
 object BodyCompositionCheck {
+    /** Use only saved sensor inputs. Never reject a rounded percentage based on current profile data. */
+    fun unreliable(s: RecordSummary.BodyComposition): Boolean {
+        if (atSensorFloor(s.bodyFatMassKg) || s.bodyFatPercent !in 0f..100f || s.bodyFatPercent == 0f) return true
+        val masses = listOfNotNull(s.bodyFatMassKg, s.skeletalMuscleKg, s.bodyWaterKg, s.fatFreeMassKg)
+        if (masses.any { !it.isFinite() || it < 0f } || s.skeletalMusclePercent?.let { it !in 0f..100f } == true) return true
+        val weight = s.weightKg ?: return false
+        if (!weight.isFinite() || weight <= 0f || masses.any { it > weight }) return true
+        val fat = s.bodyFatMassKg ?: weight * s.bodyFatPercent / 100f
+        // Allow one percentage point for rounding between the stored mass and percent fields.
+        return (s.skeletalMuscleKg ?: 0f) + fat > weight ||
+            abs(100f * fat / weight - s.bodyFatPercent) > 1f
+    }
+
     /**
      * The Samsung sensor clamps fat mass at 2.0 kg: a result there (about 3 % of a 70 kg body,
      * below essential fat) comes from a profile that doesn't fit, not from the body.

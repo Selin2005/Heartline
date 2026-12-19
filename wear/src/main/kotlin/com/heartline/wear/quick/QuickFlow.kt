@@ -13,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -155,7 +154,7 @@ fun QuickFlow(
                 val sex = s.profile?.calcSex
                 val age = s.profile?.age()
                 val report = BodyComposition.report(body, sex, age, s.profile?.weightKg, s.profile?.heightCm)
-                val previous = (s.previous as? RecordSummary.BodyComposition)?.let { BodyComposition.report(it, sex, age, s.profile?.weightKg, s.profile?.heightCm) }
+                val previous = (s.previous as? RecordSummary.BodyComposition)?.let { BodyComposition.report(it, sex, age) }?.takeIf { it.reliable && report.reliable }
                 BodyResultScreen(report, previous, onDone = done)
             } else {
                 QuickResultScreen(metric, s.summary, onDone = done, onRetry = ::start, onBreathe = onBreathe)

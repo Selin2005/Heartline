@@ -49,7 +49,6 @@ import com.heartline.phone.ui.components.RoundedCard
 import com.heartline.phone.ui.components.SectionHeader
 import com.heartline.phone.ui.components.ShareAction
 import com.heartline.phone.ui.components.StatColumn
-import com.heartline.phone.ui.components.TonalPillButton
 import com.heartline.phone.ui.components.gutter
 import com.heartline.phone.ui.components.label
 import com.heartline.phone.ui.ecg.EmptyCard
@@ -133,10 +132,6 @@ fun PosturalReportScreen(
                 Text(stringResource(R.string.postural_doctor_body), style = MaterialTheme.typography.bodyMedium, color = colors.onBackground)
                 Spacer(Modifier.height(8.dp))
                 Text(stringResource(R.string.postural_urgent), style = MaterialTheme.typography.bodySmall, color = colors.statusAlert)
-                if (onShare != null) {
-                    Spacer(Modifier.height(16.dp))
-                    TonalPillButton(stringResource(R.string.share_title), onClick = onShare, color = colors.heartRate)
-                }
             }
         }
         if (state.rises.isNotEmpty()) item { SectionHeader(stringResource(R.string.review_rise_list)) }
@@ -237,9 +232,10 @@ fun RiseDetailScreen(
     minRiseBpm: Int,
     onBack: (() -> Unit)? = null,
     onSymptoms: (List<Symptom>) -> Unit = {},
+    onShare: (() -> Unit)? = null,
 ) {
     val colors = HeartlineTheme.colors
-    ReachabilityScaffold(title = stringResource(R.string.postural_rise_title), subtitle = "${rise.date} · ${rise.time}", onBack = onBack) {
+    ReachabilityScaffold(title = stringResource(R.string.postural_rise_title), subtitle = "${rise.date} · ${rise.time}", onBack = onBack, actions = { onShare?.let { ShareAction(it) } }) {
         item(key = "curve") {
             RoundedCard(Modifier.gutter()) {
                 MetricValue("+${rise.riseBpm}", stringResource(R.string.unit_bpm), large = true)

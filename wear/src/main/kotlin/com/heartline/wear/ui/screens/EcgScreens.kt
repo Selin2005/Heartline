@@ -4,7 +4,6 @@
 package com.heartline.wear.ui.screens
 
 import com.heartline.wear.ui.components.CenteredValue
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,10 +29,6 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -43,7 +38,9 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.Text
 import com.heartline.shared.model.EcgMetrics
-import com.heartline.shared.model.EcgNote
+import com.heartline.shared.model.interpretEcg
+import com.heartline.datalayer.meaning
+import com.heartline.datalayer.advice
 import com.heartline.shared.model.EcgPoorReason
 import com.heartline.shared.model.EcgResult
 import com.heartline.shared.model.Severity
@@ -217,6 +214,7 @@ fun MeasuringScreen(
 /** Step 3: the result, then every measured detail (scroll), like the phone's recording details. */
 @Composable
 fun EcgResultScreen(result: EcgResult, averageBpm: Int?, metrics: EcgMetrics? = null, onDone: () -> Unit = {}, onRetry: (() -> Unit)? = null) {
+    val interpretation = interpretEcg(result, metrics, averageBpm ?: metrics?.averageBpm)
     val color = WearColors.severity(result.severity)
     val icon = when (result.severity) {
         Severity.NORMAL -> Icons.Rounded.Check
@@ -241,34 +239,10 @@ fun EcgResultScreen(result: EcgResult, averageBpm: Int?, metrics: EcgMetrics? = 
         if (averageBpm != null) {
             Text(stringResource(R.string.ecg_bpm_value, averageBpm), style = MaterialTheme.typography.bodyLarge, color = WearColors.onSurfaceVariant)
         }
-        if (result.severity == Severity.NORMAL) PersonalNote(GoodResult.ECG)
-        metrics?.poorReason?.takeIf { it != EcgPoorReason.NONE }?.let { reason ->
-            Text(
-                stringResource(reason.hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = WearColors.warn,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-        metrics?.note?.text?.let { note ->
-            Text(
-                stringResource(note),
-                style = MaterialTheme.typography.bodySmall,
-                color = WearColors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-        if (metrics?.longPr == true) {
-            Text(
-                stringResource(R.string.ecg_note_long_pr),
-                style = MaterialTheme.typography.bodySmall,
-                color = WearColors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
+        if (result.severity == Severity.NORMAL && interpretation.advice() == null) PersonalNote(GoodResult.ECG)
+        val meaning = interpretation.meaning(androidx.compose.ui.platform.LocalContext.current.resources, "")
+        if (meaning.isNotEmpty()) WatchNote(meaning)
+        interpretation.advice()?.let { WatchNote(stringResource(it)) }
         if (result == EcgResult.POOR_RECORDING || result == EcgResult.INCONCLUSIVE) {
             onRetry?.let { WatchAction(stringResource(R.string.action_retry), it) }
         } else if (result.severity != Severity.NORMAL) {
@@ -283,24 +257,6 @@ fun EcgResultScreen(result: EcgResult, averageBpm: Int?, metrics: EcgMetrics? = 
 }
 
 /** What else the recording shows, or why it stayed inconclusive (algorithms 3 and 4). */
-val EcgNote.text: Int?
-    get() = when (this) {
-        EcgNote.EXTRA_BEATS -> R.string.ecg_note_extra_beats
-        EcgNote.FREQUENT_EXTRA_BEATS -> R.string.ecg_note_frequent_extra_beats
-        EcgNote.IRREGULAR_PATTERN -> R.string.ecg_note_irregular_pattern
-        EcgNote.NO_CLEAR_P_WAVE -> R.string.ecg_note_no_p_wave
-        EcgNote.RATE_ABOVE_150 -> R.string.ecg_note_rate_above_150
-        EcgNote.FAST_REGULAR -> R.string.ecg_note_fast_regular
-        EcgNote.PAUSES -> R.string.ecg_note_pauses
-        EcgNote.NOISY_RHYTHM -> R.string.ecg_note_noisy_rhythm
-        EcgNote.EXTRA_BEATS_UPPER -> R.string.ecg_note_extra_beats_upper
-        EcgNote.EXTRA_BEATS_LOWER -> R.string.ecg_note_extra_beats_lower
-        EcgNote.EXTRA_BEATS_BOTH -> R.string.ecg_note_extra_beats_both
-        EcgNote.SINUS_FAST -> R.string.ecg_note_sinus_fast
-        EcgNote.SINUS_SLOW -> R.string.ecg_note_sinus_slow
-        EcgNote.NONE -> null
-    }
-
 @Composable
 private fun EcgDetails(m: EcgMetrics) {
     val time = remember(m.startedAtMs) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.startedAtMs)) }

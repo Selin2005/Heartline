@@ -14,13 +14,16 @@ import com.heartline.phone.ui.share.ShareRequest
 import java.io.File
 
 /** The same immutable text that the user previews, with identity fields opt-in per export. */
-fun summaryRequest(context: Context, kind: String, title: String, summary: String) = ShareRequest(
+fun summaryRequest(context: Context, kind: String, title: String, summary: String, trend: com.heartline.phone.ui.share.ExportTrend? = null) = ShareRequest(
     kind = kind,
-    formats = listOf(summaryPdf(context, title, summary)),
+    title = title,
+    subtitle = trend?.title?.let { "${summary.lineSequence().first()} · $it" } ?: summary.lineSequence().take(2).joinToString(" · "),
+    trend = trend,
+    formats = listOf(summaryPdf(context, title, summary, trend)),
     text = { prompt, person -> listOfNotNull(prompt.takeIf { it.isNotBlank() }, title, person, summary).joinToString("\n") },
 )
 
-fun summaryPdf(context: Context, title: String, summary: String): ShareFormat =
+fun summaryPdf(context: Context, title: String, summary: String, trend: com.heartline.phone.ui.share.ExportTrend? = null): ShareFormat =
     ShareFormat("pdf", "application/pdf", R.string.share_format_pdf) { filename, name, profile ->
         val age = profile?.age()?.let { context.resources.getQuantityString(R.plurals.profile_age, it, it) }
         val subject = listOfNotNull(name, age).joinToString(" · ")
@@ -28,7 +31,11 @@ fun summaryPdf(context: Context, title: String, summary: String): ShareFormat =
         val document = PdfDocument()
         try {
             drawSummary(document, title, listOf(subject, summary).filter { it.isNotBlank() }.joinToString("\n\n"))
+            trend?.appendTo(document)
             file.outputStream().use { document.writeTo(it) }
+        } catch (failure: Exception) {
+            file.delete()
+            throw failure
         } finally { document.close() }
         file
     }

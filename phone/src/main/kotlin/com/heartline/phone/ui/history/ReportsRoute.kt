@@ -29,7 +29,6 @@ import com.heartline.phone.data.BpRepository
 import com.heartline.phone.data.HeartDao
 import com.heartline.phone.data.RecordRepository
 import com.heartline.phone.data.SettingsRepository
-import com.heartline.phone.ui.components.CardRow
 import com.heartline.phone.ui.components.CardTitle
 import com.heartline.phone.ui.components.LinkButton
 import com.heartline.phone.ui.components.PillButton
@@ -185,6 +184,8 @@ fun RecordRoute(
     onBack: () -> Unit,
     share: (ShareRequest) -> Unit,
     onDelete: ((String) -> Unit)? = null,
+    onRepeat: ((Metric) -> Unit)? = null,
+    onViewHistory: ((Metric) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val records = koinInject<RecordRepository>()
@@ -205,7 +206,11 @@ fun RecordRoute(
     val lines = listOfNotNull(summary.displayValue(context.resources, f), summary.badge(context.resources)) +
         summary.details(context.resources, f, checks.firstOrNull { it.readingId == id })
     ReachabilityScaffold(title = title, subtitle = time, onBack = onBack, actions = {
-        ShareAction { share(summaryRequest(context, metric.name, title, (listOf(time) + lines + context.getString(R.string.not_a_diagnosis)).joinToString("\n"))) }
+        com.heartline.phone.ui.components.ResultActions(
+            share = { share(summaryRequest(context, metric.name, title, (listOf(time) + lines + context.getString(R.string.not_a_diagnosis)).joinToString("\n"))) },
+            history = onViewHistory?.let { open -> { open(metric) } },
+            delete = onDelete?.let { { deleting = true } },
+        )
     }) {
         item {
             RoundedCard(Modifier.gutter()) {
@@ -215,13 +220,13 @@ fun RecordRoute(
             }
         }
         item { Guidance(summary, Modifier.gutter()) }
-        if (onDelete != null) item { LinkButton(stringResource(R.string.action_delete), { deleting = true }, Modifier.gutter()) }
+        onRepeat?.let { repeat -> item { TonalPillButton(stringResource(R.string.measure_again), { repeat(metric) }, Modifier.gutter()) } }
     }
     if (deleting && onDelete != null) AlertDialog(
         onDismissRequest = { deleting = false },
-        title = { Text("Delete this reading?") },
-        text = { Text("This removes it from your phone and requests removal from your watch. You can’t undo this.") },
-        confirmButton = { TextButton(onClick = { deleting = false; onDelete(id) }) { Text("Delete") } },
+        title = { Text(stringResource(R.string.result_confirm_delete)) },
+        text = { Text(stringResource(R.string.result_delete_warning)) },
+        confirmButton = { TextButton(onClick = { deleting = false; onDelete(id) }) { Text(stringResource(R.string.result_remove)) } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.action_cancel)) } },
     )
 }

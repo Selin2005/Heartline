@@ -3,9 +3,16 @@
 
 package com.heartline.phone.ui.metric
 
-import androidx.compose.foundation.layout.Column
+import com.heartline.phone.ui.components.ValueTrend
+import com.heartline.phone.ui.components.dailyPoints
+import com.heartline.shared.model.TrendPoint
+import com.heartline.shared.model.MeasurementQuality
+import com.heartline.shared.model.TrendSource
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,16 +28,10 @@ import com.heartline.phone.ui.components.CardTitle
 import com.heartline.phone.ui.components.MetricValue
 import com.heartline.phone.ui.components.ReachabilityScaffold
 import com.heartline.phone.ui.components.RoundedCard
-import com.heartline.phone.ui.components.SectionHeader
 import com.heartline.phone.ui.components.StatColumn
-import com.heartline.phone.ui.components.WeekBars
 import com.heartline.phone.ui.components.gutter
 import com.heartline.phone.ui.components.label
 import com.heartline.phone.ui.ecg.EmptyCard
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import com.heartline.phone.ui.model.BackgroundStressUi
 import com.heartline.phone.ui.model.BackgroundVitalsUi
 import com.heartline.shared.profile.StressIndex
@@ -62,8 +63,10 @@ private val Metric.valueLabel: Int
 @Composable
 private fun Spo2TodayCard(t: Spo2TodayUi) {
     val colors = HeartlineTheme.colors
-    RoundedCard(Modifier.gutter()) {
-        CardTitle(stringResource(R.string.spo2_today_title))
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    RoundedCard(Modifier.gutter(), onClick = { expanded = !expanded }) {
+        CardTitle(stringResource(R.string.trend_details)) { Text(if (expanded) "−" else "+", color = colors.onBackground) }
+        if (!expanded) return@RoundedCard
         Spacer(Modifier.height(12.dp))
         Row {
             StatColumn(stringResource(R.string.spo2_today_awake), "${t.awake}", Modifier.weight(1f))
@@ -134,24 +137,10 @@ private fun BackgroundCard(metric: Metric, bg: BackgroundVitalsUi) {
             Spacer(Modifier.height(16.dp))
             Text(stringResource(R.string.vitals_nights_title), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            val floor = (bg.nights.filterNotNull().minOrNull() ?: 0f) - if (spo2) 2f else 0.3f
-            WeekBars(
-                bg.nights.map { it?.let { v -> v - floor } },
-                bg.nights.map { "" },
-                color,
-                contentDescription = stringResource(R.string.vitals_nights_title),
-            )
-            Row(Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.vitals_nights_start), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-                Text(stringResource(R.string.vitals_last_night), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-            }
-        }
-        if (bg.recent.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                stringResource(R.string.vitals_recent, bg.recent.joinToString(" · ") { (time, value) -> "$time $value" }),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
+            fun convert(value: Float) = if (spo2) value else Temperature.value(value.toDouble(), bg.fahrenheit).toFloat()
+            ValueTrend(
+                dailyPoints(bg.nights.map { it?.let(::convert) }, if (spo2) "%" else Temperature.unit(bg.fahrenheit), bg.endDay),
+                color, if (spo2) 0 else 1, baseline = bg.usualNight?.takeUnless { bg.learning }?.let(::convert),
             )
         }
     }
@@ -189,40 +178,15 @@ private fun StressCard(st: BackgroundStressUi) {
             Spacer(Modifier.height(16.dp))
             Text(stringResource(R.string.stress_today_chart), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            val track = colors.surfaceVariant
-            Canvas(Modifier.fillMaxWidth().height(56.dp)) {
-                val slot = size.width / st.today.size
-                val w = slot * 0.7f
-                st.today.forEachIndexed { i, score ->
-                    val left = i * slot + (slot - w) / 2
-                    drawRoundRect(track, Offset(left, 0f), Size(w, size.height), CornerRadius(w / 2))
-                    if (score != null) {
-                        val h = (score.coerceAtLeast(6) / 100f) * size.height
-                        val alpha = when (StressIndex.level(score)) {
-                            StressLevel.LOW -> 0.35f
-                            StressLevel.MEDIUM -> 0.65f
-                            StressLevel.HIGH -> 1f
-                        }
-                        drawRoundRect(color.copy(alpha = alpha), Offset(left, size.height - h), Size(w, h), CornerRadius(w / 2))
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth()) {
-                Text("7:00", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-                Text("15:00", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                Text("23:00", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
-            }
+            ValueTrend(st.today.mapIndexed { i, score ->
+                TrendPoint(i.toLong(), score?.toFloat(), "/100", TrendSource.AUTOMATIC, label = "%02d:%02d".format(7 + i / 4, i % 4 * 15))
+            }, color)
         }
         if (st.week.any { it != null }) {
             Spacer(Modifier.height(16.dp))
             Text(stringResource(R.string.stress_week), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            WeekBars(
-                st.week.map { it?.toFloat() },
-                st.weekDays,
-                color,
-                contentDescription = stringResource(R.string.stress_week),
-            )
+            ValueTrend(dailyPoints(st.week.map { it?.toFloat() }, "/100", st.endDay), color)
         }
         st.weekAboveUsual?.let {
             Spacer(Modifier.height(12.dp))
@@ -237,21 +201,32 @@ private fun StressCard(st: BackgroundStressUi) {
 
 /** Shared detail layout for SpO2, skin temperature, body composition and stress. */
 @Composable
-fun MetricDetailScreen(state: MetricDetailUi, onBack: (() -> Unit)? = null, onHistory: (() -> Unit)? = null, onReports: (() -> Unit)? = null, onMeasureOnWatch: (() -> Unit)? = null) {
+fun MetricDetailScreen(state: MetricDetailUi, onBack: (() -> Unit)? = null, onHistory: (() -> Unit)? = null, onReports: (() -> Unit)? = null, onMeasureOnWatch: (() -> Unit)? = null, onShare: ((com.heartline.phone.ui.share.ShareRequest) -> Unit)? = null) {
     val colors = HeartlineTheme.colors
     val color = colors.metric(state.metric)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val current = state.latest ?: state.newest
     ReachabilityScaffold(
         title = stringResource(state.metric.label),
-        // A watch row's time is a range ("1:19–6:07 AM"): its last reading is the latest.
-        subtitle = state.newest?.let { stringResource(R.string.bp_last_measured, "${it.date} ${it.time.substringAfterLast('–')}") },
+        subtitle = (state.latest ?: state.newest)?.let { stringResource(R.string.bp_last_measured, "${it.date} ${it.time.substringAfterLast('–')}") },
+        actions = {
+            if (current != null && onShare != null) com.heartline.phone.ui.components.ShareAction {
+                val summary = buildList {
+                    add("${current.date} · ${current.time}")
+                    add(listOfNotNull(current.value, current.unit).joinToString(" "))
+                    add(context.getString(if (current.fromWatch) R.string.timeline_auto else R.string.timeline_manual))
+                    if (current.lowConfidence) add(context.getString(R.string.trend_limited))
+                    current.details.forEach { (key, value) -> add("${context.getString(key)} · $value") }
+                    add(context.getString(R.string.not_a_diagnosis))
+                }
+                onShare(com.heartline.phone.ui.history.summaryRequest(context, state.metric.name, context.getString(state.metric.label), summary.joinToString("\n")))
+            }
+        },
         onBack = onBack,
     ) {
         onMeasureOnWatch?.let { measure ->
             item { TonalPillButton(stringResource(R.string.action_measure_now), onClick = measure, modifier = Modifier.gutter(), color = color) }
         }
-        state.spo2Today?.let { t -> item { Spo2TodayCard(t) } }
-        state.background?.let { bg -> item { BackgroundCard(state.metric, bg) } }
-        state.stress?.let { st -> item { StressCard(st) } }
         val latest = state.latest
         if (state.readings.isEmpty() && state.background == null && state.stress == null) {
             item { EmptyCard(stringResource(R.string.ecg_empty_title), stringResource(R.string.metric_empty_body)) }
@@ -262,25 +237,32 @@ fun MetricDetailScreen(state: MetricDetailUi, onBack: (() -> Unit)? = null, onHi
                     CardTitle(stringResource(state.metric.valueLabel))
                     Spacer(Modifier.height(8.dp))
                     MetricValue(latest.value, latest.unit, large = true)
-                    if (latest.details.isNotEmpty()) {
-                        Spacer(Modifier.height(14.dp))
-                        Row {
-                            latest.details.take(3).forEach { (label, value) -> StatColumn(stringResource(label), value, Modifier.weight(1f)) }
-                        }
+                    Text(stringResource(R.string.timeline_manual), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    if (latest.lowConfidence) Text(stringResource(R.string.trend_limited), color = colors.statusWarn)
+                    latest.details.forEach { (label, value) ->
+                        Spacer(Modifier.height(8.dp))
+                        Text("${stringResource(label)} · $value", style = MaterialTheme.typography.bodyMedium, color = colors.onBackground)
                     }
                 }
             }
             if (state.manual.size >= 2) {
                 item {
                     RoundedCard(Modifier.gutter()) {
-                        CardTitle(stringResource(R.string.bp_trend))
+                        CardTitle(stringResource(if (state.metric == Metric.SKIN_TEMPERATURE) R.string.trend_skin else R.string.bp_trend))
                         Spacer(Modifier.height(12.dp))
                         val recent = state.manual.take(7).reversed()
-                        WeekBars(recent.map { it.plot - recent.minOf { r -> r.plot } * 0.9f }, recent.map { if (' ' in it.date) it.date.substringAfterLast(' ') else it.date }, color)
+                        ValueTrend(recent.mapIndexed { i, r ->
+                            TrendPoint(r.atMs.takeIf { it > 0 } ?: i.toLong(), r.plot, r.unit ?: "/100",
+                                quality = if (r.lowConfidence) MeasurementQuality.LIMITED else MeasurementQuality.USABLE,
+                                label = "${r.date} · ${r.time}")
+                        }, color, if (state.metric == Metric.SKIN_TEMPERATURE) 1 else 0)
                     }
                 }
             }
         }
+        state.background?.let { bg -> item { BackgroundCard(state.metric, bg) } }
+        state.stress?.let { st -> item { StressCard(st) } }
+        state.spo2Today?.let { t -> item { Spo2TodayCard(t) } }
         onHistory?.let { open -> item { TonalPillButton(stringResource(R.string.tab_history), open, Modifier.gutter()) } }
         onReports?.let { open -> item { TonalPillButton(stringResource(R.string.tab_reports), open, Modifier.gutter()) } }
         item {

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +62,7 @@ import java.util.Locale
 
 /** What the screen can ask for besides cancel and retry. */
 data class MeasureActions(
+    val onShare: (() -> Unit)? = null,
     val onCancel: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onDone: () -> Unit = {},
@@ -106,6 +106,9 @@ fun MeasureScreen(
 
     ReachabilityScaffold(
         title = stringResource(metric.title),
+        actions = {
+            if (step == MeasureStep.RESULT) actions.onShare?.let { com.heartline.phone.ui.components.ShareAction(it) }
+        },
         subtitle = stringResource(R.string.measure_subtitle),
         onBack = { if (active) confirmCancel = true else onBack() },
     ) {

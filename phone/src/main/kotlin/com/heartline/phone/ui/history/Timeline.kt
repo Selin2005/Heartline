@@ -4,6 +4,8 @@
 package com.heartline.phone.ui.history
 
 import android.content.res.Resources
+import com.heartline.phone.report.explain
+import com.heartline.shared.model.interpretEcg
 import com.heartline.phone.R
 import com.heartline.phone.data.AlertEntity
 import com.heartline.phone.data.BpValidationEntity
@@ -320,6 +322,7 @@ internal fun RecordSummary.displayValue(res: Resources, fahrenheit: Boolean): St
 }
 
 internal fun RecordSummary.badge(res: Resources): String? = when {
+    this is RecordSummary.BodyComposition && com.heartline.shared.body.BodyCompositionCheck.unreliable(this) -> res.getString(R.string.timeline_uncertain)
     this is RecordSummary.BloodPressure && safety != BpSafety.NONE -> res.getString(R.string.timeline_cuff)
     uncertain() -> res.getString(R.string.timeline_uncertain)
     this is RecordSummary.BloodPressure && confirmed -> res.getString(R.string.bp_confirmed)
@@ -334,6 +337,7 @@ internal fun RecordSummary.details(
     fun line(id: Int, vararg args: Any) = add(res.getString(id, *args))
     when (val s = this@details) {
         is RecordSummary.Ecg -> {
+            add(interpretEcg(s.result, s.metrics, s.bpm()).explain(res))
             s.metrics?.let { line(R.string.timeline_quality, it.usablePercent) }
             if (s.symptoms.isNotEmpty()) add(s.symptoms.joinToString { res.getString(it.label) })
         }
@@ -376,6 +380,7 @@ internal fun RecordSummary.details(
             s.skinConductanceMicroSiemens?.let { line(R.string.timeline_eda, it) }
         }
         is RecordSummary.BodyComposition -> {
+            if (com.heartline.shared.body.BodyCompositionCheck.unreliable(s)) line(R.string.body_unreliable)
             s.weightKg?.let { line(R.string.timeline_weight, it) }
             s.heightCm?.let { line(R.string.timeline_height, it) }
             s.bodyFatMassKg?.let { line(R.string.timeline_mass, it) }

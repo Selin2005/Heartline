@@ -150,7 +150,7 @@ internal fun ReportInputs.buildReport(
                     current.stress.map { it.rmssdMs.toInt() }.mean()?.let { line(R.string.timeline_stress_hrv, it) }
                 }
                 Metric.BODY_COMPOSITION -> {
-                    val bodies = measurements.filterIsInstance<RecordSummary.BodyComposition>()
+                    val bodies = measurements.filterIsInstance<RecordSummary.BodyComposition>().filterNot(com.heartline.shared.body.BodyCompositionCheck::unreliable)
                     bodies.firstOrNull()?.let { addAll(it.details(res, fahrenheit)) }
                     if (bodies.size > 1) {
                         line(R.string.timeline_fat_change, bodies.first().bodyFatPercent - bodies.last().bodyFatPercent)

@@ -1,0 +1,16 @@
+<resources>
+    <string name="result_more">More actions</string>
+    <string name="result_edit_symptoms">Edit symptoms</string>
+    <string name="result_history">View in Hostory</string>
+    <string name="result_personal">Personal information</string>
+    <string name="result_private">Name and age excluded</string>
+    <string name="result_advanced">Advanced options</string>
+    <string name="result_ai">Ask AI</string>
+    <string name="result_text">Review and edit text</string>
+    <string name="result_confirm_delete">Delete this reading?</string>
+    <string name="result_delete_warning">This removes it from your phone and requests removal from your watch. You can’t undo this.</string>
+    <string name="result_remove">Delete</string>
+    <string name="result_overview">Overview only</string>
+    <string name="result_full">Full report</string>
+    <string name="result_excerpt">Partial image · select PDF for the complete report.</string>
+</resources>

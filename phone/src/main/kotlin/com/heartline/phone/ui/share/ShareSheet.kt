@@ -16,7 +16,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.heartline.phone.ui.components.Chip
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.heartline.phone.ui.theme.ink
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
@@ -50,13 +58,16 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.heartline.phone.R
 import com.heartline.phone.share.AiTarget
-import com.heartline.phone.ui.components.PillButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material3.Icon
 import com.heartline.phone.ui.settings.OneUiSwitch
 import com.heartline.phone.ui.theme.HeartlineTheme
 
 data class FormatOption(val label: String, val extension: String, val raw: Boolean = false)
 
-data class ShareSelection(val index: Int, val fileName: String, val includeName: Boolean, val includeAge: Boolean)
+data class ShareSelection(val index: Int, val fileName: String, val includeName: Boolean, val includeAge: Boolean, val editedText: String? = null, val assistant: Boolean = false)
 
 /** A single set of choices applies to preview, save, Android sharing and AI. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -68,60 +79,147 @@ fun ShareSheetContent(
     person: String? = null,
     personalName: String = defaultName,
     age: Int? = null,
+    title: String = "",
+    subtitle: String = "",
+    initialFormat: Int = 0,
+    accent: Color = HeartlineTheme.colors.primary,
+    draft: ((Boolean, String?) -> String)? = null,
+    overview: Boolean = false,
 ) {
     val colors = HeartlineTheme.colors
-    var format by rememberSaveable { mutableIntStateOf(0) }
-    var includeName by rememberSaveable { mutableStateOf(person != null) }
+    val haptic = LocalHapticFeedback.current
+    var format by rememberSaveable { mutableIntStateOf(initialFormat) }
+    var includeName by rememberSaveable { mutableStateOf(false) }
     var includeAge by rememberSaveable { mutableStateOf(false) }
     var edited by rememberSaveable { mutableStateOf<String?>(null) }
     var advanced by rememberSaveable { mutableStateOf(false) }
+    var personal by rememberSaveable { mutableStateOf(false) }
+    var assistant by rememberSaveable { mutableStateOf(false) }
+    var plainDraft by rememberSaveable { mutableStateOf<String?>(null) }
+    var aiDraft by rememberSaveable { mutableStateOf<String?>(null) }
+    fun clearDrafts() {
+        plainDraft = null
+        aiDraft = null
+    }
     val raw = formats[format].raw
     val identified = !raw && person != null && includeName
     val name = edited ?: if (identified) personalName else defaultName
+    val textMode = formats[format].extension == "txt"
+    val ageText = if (includeAge && age != null) androidx.compose.ui.res.pluralStringResource(R.plurals.profile_age, age, age) else null
+    val identity = listOfNotNull(person?.takeIf { identified }, ageText).joinToString(", ").ifBlank { null }
+    val original = remember(assistant, identity, textMode, draft) { if (textMode) draft?.invoke(assistant, identity) else null }
+    val body = if (textMode) (if (assistant) aiDraft else plainDraft) ?: original else null
+    fun select(index: Int, ai: Boolean = false) {
+        if (index == format && ai == assistant) return
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (formats[index].raw != raw) edited = null
+        format = index
+        assistant = ai
+    }
     Column(
-        Modifier.fillMaxWidth().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxWidth().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(stringResource(R.string.share_title), style = MaterialTheme.typography.titleLarge, color = colors.onBackground)
-        if (formats.size > 1) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                formats.forEachIndexed { index, option ->
-                    if (!option.raw || advanced) {
-                        Chip(option.label, format == index) {
-                            if (raw != option.raw) edited = null
-                            format = index
-                        }
+        if (title.isNotBlank()) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = accent)
+                if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+        }
+        val simple = formats.indices.filterNot { formats[it].raw }
+        if (simple.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                simple.forEach { index ->
+                    val active = format == index && !assistant
+                    val background by animateColorAsState(if (active) accent else colors.surfaceVariant, tween(180), label = "format")
+                    Box(Modifier.weight(1f).heightIn(min = 54.dp).clip(RoundedCornerShape(16.dp)).background(background)
+                        .selectable(active, role = Role.RadioButton) { select(index) }.padding(10.dp), contentAlignment = Alignment.Center) {
+                        Text(formats[index].label, color = if (active) accent.ink() else colors.onBackground, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
-            if (formats.any { it.raw } && !advanced) {
-                TextButton(onClick = { advanced = true }) { Text(stringResource(R.string.review_raw)) }
-            }
         }
+        if (overview) Text(stringResource(if (formats[format].extension == "pdf") R.string.result_full else R.string.result_overview), color = colors.onSurfaceVariant)
+        val textIndex = formats.indexOfFirst { it.extension == "txt" }
         if (raw) {
-            Text(stringResource(R.string.review_raw_hint), style = MaterialTheme.typography.bodyMedium, color = colors.onBackground)
-        } else {
-            if (person != null) {
-                Option(stringResource(R.string.review_name, person), includeName) {
+            Text(stringResource(R.string.review_raw_hint), style = MaterialTheme.typography.bodyMedium, color = colors.statusWarn)
+        } else if (person != null || age != null) {
+            Disclosure(stringResource(R.string.result_personal), personal, { personal = !personal }, identity ?: stringResource(R.string.result_private))
+            if (personal) {
+                if (person != null) Option(stringResource(R.string.review_name, person), identified) {
                     includeName = it
-                    if (!it && edited?.contains(person, ignoreCase = true) == true) edited = null
+                    if (!it) edited = null
+                    clearDrafts()
+                }
+                if (age != null) Option(stringResource(R.string.review_age, age), includeAge) {
+                    includeAge = it
+                    clearDrafts()
+                    if (!it) edited = null
                 }
             }
-            if (age != null) Option(stringResource(R.string.review_age, age), includeAge) { includeAge = it }
         }
-        OutlinedTextField(
-            value = name,
-            onValueChange = { edited = it.take(80) },
-            label = { Text(stringResource(R.string.share_file_name)) },
-            suffix = { Text(".${formats[format].extension}", color = colors.onSurfaceVariant) },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(stringResource(R.string.review_hint), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-        PillButton(stringResource(R.string.review_preview), onClick = {
-            onReview(ShareSelection(format, name, identified, !raw && includeAge))
-        })
+        if (body != null) {
+            if (assistant) Text(stringResource(R.string.guide_privacy), color = colors.onSurfaceVariant)
+            OutlinedTextField(body, {
+                if (it.length <= 100_000) {
+                    if (assistant) aiDraft = it else plainDraft = it
+                }
+            }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(if (assistant) R.string.guide_question else R.string.result_text)) }, maxLines = 7)
+        }
+        HorizontalDivider(color = colors.divider)
+        Disclosure(stringResource(R.string.result_advanced), advanced, { advanced = !advanced }, "$name.${formats[format].extension}")
+        if (advanced) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { edited = it.take(80) },
+                label = { Text(stringResource(R.string.share_file_name)) },
+                suffix = { Text(".${formats[format].extension}", color = colors.onSurfaceVariant) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            formats.forEachIndexed { index, option ->
+                if (option.raw) TextButton(onClick = { select(index) }) {
+                    Text((if (format == index) "✓ " else "") + option.label, color = colors.statusWarn)
+                }
+            }
+        }
+        HorizontalDivider(color = colors.divider)
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = if (textIndex >= 0 && draft != null && !raw) Arrangement.SpaceBetween else Arrangement.End,
+        ) {
+            if (textIndex >= 0 && draft != null && !raw) {
+                TextButton(onClick = { select(textIndex, !assistant) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp), tint = if (assistant) accent else colors.onSurfaceVariant)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(if (assistant) R.string.review_text else R.string.result_ai), color = colors.onBackground)
+                }
+            }
+            TextButton(
+                onClick = { onReview(ShareSelection(format, name, identified, !raw && includeAge, body, assistant)) },
+                enabled = body == null || body.isNotBlank(),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                val ink = if (body == null || body.isNotBlank()) accent else colors.onSurfaceVariant
+                Text(stringResource(R.string.review_preview), color = ink, style = MaterialTheme.typography.titleSmall)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = ink)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Disclosure(label: String, open: Boolean, toggle: () -> Unit, summary: String) {
+    val colors = HeartlineTheme.colors
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = toggle), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(label, color = colors.onBackground, style = MaterialTheme.typography.titleSmall)
+            Text(summary, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis)
+        }
+        Text(if (open) "−" else "+", color = colors.onBackground, style = MaterialTheme.typography.titleLarge)
     }
 }
 
@@ -201,7 +299,8 @@ private fun monogramColors(packageName: String): Pair<Color, Color> = when (pack
 
 /** Always show the exact message and attachment policy before crossing into another app. */
 @Composable
-fun AiConsentDialog(appLabel: String, text: String, attached: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun AiConsentDialog(appLabel: String, text: String, attached: Boolean, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    var message by remember(text) { mutableStateOf(text) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ai_consent_title, appLabel)) },
@@ -209,10 +308,10 @@ fun AiConsentDialog(appLabel: String, text: String, attached: Boolean, onConfirm
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.ai_consent_body, appLabel))
                 Text(stringResource(if (attached) R.string.review_ai_file else R.string.review_ai_text))
-                Text(text)
+                OutlinedTextField(message, { if (it.length <= 100_000) message = it }, maxLines = 8)
             }
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.ai_consent_ok)) } },
+        confirmButton = { TextButton(onClick = { onConfirm(message) }, enabled = message.isNotBlank()) { Text(stringResource(R.string.ai_consent_ok)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }

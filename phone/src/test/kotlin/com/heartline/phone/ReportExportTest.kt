@@ -49,6 +49,24 @@ class ReportExportTest {
     }
 
     @Test
+    fun findingsExplainClassificationWithoutOverridingIt() {
+        val record = SampleData.fastEcg
+        val builder = EcgReportBuilder(context)
+        val data = builder.data(record)
+        assertEquals("Inconclusive", data.result)
+        assertTrue("P waves" in data.explanation)
+        assertTrue("100 bpm" in data.explanation)
+        assertTrue(data.recordingDetails.any { it.second == "99/100" })
+        val painter = EcgReportPainter()
+        assertTrue(!painter.fits(data.copy(explanation = data.explanation.repeat(20))))
+        val failed = record.copy(result = com.heartline.shared.model.EcgResult.POOR_RECORDING)
+        assertTrue("P waves" !in builder.data(failed).explanation)
+        assertTrue(builder.data(failed).recordingDetails.none { "Fast regular" in it.second })
+        val missing = builder.data(record.copy(samples = null))
+        assertTrue(missing.samples.isEmpty() && missing.waveNote != null)
+    }
+
+    @Test
     fun painterDrawsTraceInsideEachStrip() {
         val data = EcgReportBuilder(context).data(SampleData.ecgRecords[0])
         val bitmap = Bitmap.createBitmap(EcgStripLayout.PAGE_WIDTH_PT, EcgStripLayout.PAGE_HEIGHT_PT, Bitmap.Config.ARGB_8888)
