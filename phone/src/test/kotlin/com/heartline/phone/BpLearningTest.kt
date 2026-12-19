@@ -44,7 +44,7 @@ class BpLearningTest {
         db = HeartlineDatabase.inMemory(context)
         records = RecordRepository(db.records(), WaveStore(File(context.cacheDir, "bp-learning").apply { deleteRecursively() }))
         val engine = PhoneSyncEngine(InMemoryTransport.pair().first, records)
-        bp = BpRepository(db.bp(), records, onSafety = { alerts += it }, now = { now }) { engine }
+        bp = BpRepository(db.bp(), records, onSafety = { _, _, reading -> alerts += reading }, now = { now }) { engine }
     }
 
     @After

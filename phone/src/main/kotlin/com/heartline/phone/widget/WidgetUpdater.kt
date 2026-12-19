@@ -52,7 +52,7 @@ class WidgetUpdater(
             combine(heart.latestMinute, heart.backgroundLatest) { m, b -> m?.minuteStartMs to listOf(b.spo2?.tsMs, b.temp?.tsMs, b.stress?.tsMs) },
             bp.calibration,
             // The name on widgets follows the profile and the "show my name" setting.
-            combine(profiles?.profile ?: flowOf(null), settings?.monitor ?: flowOf(null)) { p, s -> p?.displayName to s?.showNameOnWidgets },
+            combine(profiles?.profile ?: flowOf(null), settings?.monitor ?: flowOf(null)) { p, s -> Triple(p?.displayName, s?.showNameOnWidgets, s?.temperatureFahrenheit) },
         ) { ecg, others, minute, calibration, name -> listOf(ecg.firstOrNull()?.entity?.id, others, minute, calibration?.id, name) }
             .drop(1)
             .debounce(1_500)

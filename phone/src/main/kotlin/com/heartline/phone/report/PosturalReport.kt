@@ -36,12 +36,13 @@ data class PosturalReportData(
     val footer: String,
 )
 
-/** Draws the one-page A4 report (portrait) on any Canvas: a PDF page, or a bitmap for screenshots. */
+/** Draws one page of the A4 report (portrait) on any Canvas: a PDF page, or a bitmap for screenshots. */
 class PosturalReportPainter(private val regular: Typeface = Typeface.DEFAULT, private val bold: Typeface = Typeface.DEFAULT_BOLD) {
     private val text = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shape = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    fun draw(canvas: Canvas, data: PosturalReportData) {
+    fun draw(canvas: Canvas, data: PosturalReportData, startRow: Int = 0): Int {
+        var nextRow = startRow
         canvas.drawColor(Color.WHITE)
         val left = MARGIN
         val width = PAGE_WIDTH - 2 * MARGIN
@@ -53,18 +54,20 @@ class PosturalReportPainter(private val regular: Typeface = Typeface.DEFAULT, pr
         write(canvas, data.status, left, y, 11f, bold, WARN)
         y += 18f
 
-        // Summary: label/value pairs in two columns.
-        data.summary.forEachIndexed { i, (label, value) ->
-            val x = left + (i % 2) * width / 2
-            val rowY = y + (i / 2) * 14f
-            write(canvas, label, x, rowY, 8.5f, regular, GREY)
-            write(canvas, value, x + width * 0.24f, rowY, 8.5f, bold)
-        }
-        y += ((data.summary.size + 1) / 2) * 14f + 14f
+        if (startRow == 0) {
+            // Summary: label/value pairs in two columns.
+            data.summary.forEachIndexed { i, (label, value) ->
+                val x = left + (i % 2) * width / 2
+                val rowY = y + (i / 2) * 14f
+                write(canvas, label, x, rowY, 8.5f, regular, GREY)
+                write(canvas, value, x + width * 0.24f, rowY, 8.5f, bold)
+            }
+            y += ((data.summary.size + 1) / 2) * 14f + 14f
 
-        write(canvas, data.chartTitle, left, y, 10f, bold)
-        y += 8f
-        y = chart(canvas, data, left, y, width, 130f) + 22f
+            write(canvas, data.chartTitle, left, y, 10f, bold)
+            y += 8f
+            y = chart(canvas, data, left, y, width, 130f) + 22f
+        }
 
         // Rises: a table with a header row.
         val columns = floatArrayOf(0f, 0.15f, 0.25f, 0.36f, 0.46f, 0.54f, 0.81f)
@@ -73,20 +76,24 @@ class PosturalReportPainter(private val regular: Typeface = Typeface.DEFAULT, pr
         shape.color = LINE
         canvas.drawLine(left, y, left + width, y, shape)
         y += 11f
-        val bottomLimit = PAGE_HEIGHT - MARGIN - 70f
-        for (row in data.rows) {
-            if (y > bottomLimit) break
-            var height = 1
-            row.forEachIndexed { i, cell ->
+        text.typeface = regular
+        text.textSize = 9f
+        val guidanceHeight = lines(data.guidance, width).size * 12f
+        text.textSize = 7.5f
+        val bottomLimit = PAGE_HEIGHT - MARGIN - 40f - guidanceHeight - lines(data.disclaimer, width).size * 10f
+        text.textSize = 8f
+        while (nextRow < data.rows.size) {
+            val cells = data.rows[nextRow].mapIndexed { i, cell ->
                 val cellWidth = (columns.getOrElse(i + 1) { 1f } - columns[i]) * width - 6f
-                // Up to two lines a cell (how the wearer felt can be long), then cut.
-                text.textSize = 8f
-                text.typeface = regular
-                val parts = lines(cell, cellWidth).let { if (it.size > 2) listOf(it[0], ellipsize(it.drop(1).joinToString(" "), cellWidth, 8f)) else it }
-                parts.forEachIndexed { k, part -> write(canvas, ellipsize(part, cellWidth, 8f), left + columns[i] * width, y + k * 10f, 8f, regular) }
-                height = maxOf(height, parts.size)
+                lines(cell, cellWidth)
             }
-            y += 12f + (height - 1) * 10f
+            val height = 2f + cells.maxOf { it.size } * 10f
+            if (y + height > bottomLimit && nextRow > startRow) break
+            cells.forEachIndexed { i, parts ->
+                parts.forEachIndexed { k, part -> write(canvas, part, left + columns[i] * width, y + k * 10f, 8f, regular) }
+            }
+            nextRow++
+            y += height
         }
         y += 10f
         text.textSize = 9f
@@ -99,6 +106,7 @@ class PosturalReportPainter(private val regular: Typeface = Typeface.DEFAULT, pr
         text.color = GREY
         wrappedUp(canvas, data.disclaimer, left, bottom - 14f, width)
         write(canvas, data.footer, left, bottom, 7f, regular, GREY)
+        return nextRow
     }
 
     /** Daily bars from the resting to the held rate, on a round-number axis; returns the y below. */
@@ -132,18 +140,20 @@ class PosturalReportPainter(private val regular: Typeface = Typeface.DEFAULT, pr
         canvas.drawText(value, x, y, text)
     }
 
-    private fun ellipsize(value: String, max: Float, size: Float): String {
-        text.textSize = size
-        if (text.measureText(value) <= max) return value
-        var cut = value
-        while (cut.isNotEmpty() && text.measureText("$cut…") > max) cut = cut.dropLast(1)
-        return "$cut…"
-    }
-
     private fun lines(value: String, width: Float): List<String> {
         val out = mutableListOf<String>()
         var line = ""
         for (word in value.split(' ')) {
+            if (text.measureText(word) > width) {
+                if (line.isNotEmpty()) out += line
+                line = word
+                while (text.measureText(line) > width) {
+                    val count = text.breakText(line, true, width, null).coerceAtLeast(1)
+                    out += line.take(count)
+                    line = line.drop(count)
+                }
+                continue
+            }
             val candidate = if (line.isEmpty()) word else "$line $word"
             if (text.measureText(candidate) > width && line.isNotEmpty()) {
                 out += line
@@ -198,7 +208,13 @@ class PosturalReportBuilder(
         return PosturalReportData(
             title = context.getString(R.string.postural_report_title_pdf),
             subtitle = if (person.isEmpty()) period else context.getString(R.string.postural_report_patient, person, period),
-            status = context.getString(if (state.status == PosturalStatus.EASING) R.string.postural_status_easing else R.string.postural_status_pattern),
+            status = context.getString(
+                when (state.status) {
+                    PosturalStatus.EASING -> R.string.postural_status_easing
+                    PosturalStatus.PATTERN -> R.string.postural_status_pattern
+                    PosturalStatus.NONE -> R.string.postural_status_none
+                },
+            ),
             summary = listOf(
                 context.getString(R.string.postural_days_label) to context.getString(R.string.postural_days_value, state.days, PosturalSummaries.PATTERN_DAYS),
                 context.getString(R.string.postural_rises_label) to "${state.riseCount}",
@@ -245,9 +261,18 @@ class PosturalReportBuilder(
         )
         val document = PdfDocument()
         try {
-            val page = document.startPage(PdfDocument.PageInfo.Builder(PosturalReportPainter.PAGE_WIDTH, PosturalReportPainter.PAGE_HEIGHT, 1).create())
-            painter.draw(page.canvas, data(state, profile, name))
-            document.finishPage(page)
+            val report = data(state, profile, name)
+            var row = 0
+            var number = 1
+            do {
+                val info = PdfDocument.PageInfo.Builder(PosturalReportPainter.PAGE_WIDTH, PosturalReportPainter.PAGE_HEIGHT, number++).create()
+                val page = document.startPage(info)
+                try {
+                    row = painter.draw(page.canvas, report, row)
+                } finally {
+                    document.finishPage(page)
+                }
+            } while (row < report.rows.size)
             val file = File(File(context.cacheDir, "reports").apply { mkdirs() }, fileName)
             file.outputStream().use(document::writeTo)
             return file

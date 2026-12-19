@@ -32,6 +32,6 @@ class WeeklySummaryTest {
         val week = WeekSummary(12, mapOf(Metric.ECG to 5), goalDays = 5, bpAverage = 119 to 77, bpChange = -2, streak = 4)
         val (title, text) = Reminders.weeklyText(context, week, "Sara")
         assertEquals("Your week, Sara", title)
-        assertEquals("12 measurements · check-ins done on 5 of 7 days · 4-day streak · blood pressure 119/77 (-2 vs last week)", text)
+        assertEquals("12 measurements · check-ins done on 5 of 7 days · 4-day streak · blood pressure 119/77 mmHg (-2 systolic vs last week)", text)
     }
 }

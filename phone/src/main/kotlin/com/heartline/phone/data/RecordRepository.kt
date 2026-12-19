@@ -26,6 +26,11 @@ class RecordRepository(
     private val waves: WaveStore,
     private val now: () -> Long = System::currentTimeMillis,
 ) : RecordSink {
+    fun observeRange(fromMs: Long, untilMs: Long): Flow<List<StoredRecord>> =
+        dao.observeRange(fromMs, untilMs).map { rows -> rows.map { it.decode() } }
+
+    fun previousReading(beforeMs: Long): Flow<Long?> = dao.previousReading(beforeMs)
+
     fun observe(kind: RecordKind): Flow<List<StoredRecord>> = dao.observe(kind).map { list -> list.map { it.decode() } }
 
     fun observe(id: String): Flow<StoredRecord?> = dao.observeById(id).map { it?.decode() }

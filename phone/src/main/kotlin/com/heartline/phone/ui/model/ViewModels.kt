@@ -98,15 +98,15 @@ class HomeViewModel(
         repository.observe(RecordKind.SKIN_TEMPERATURE),
         repository.observe(RecordKind.BODY_COMPOSITION),
         repository.observe(RecordKind.STRESS),
-        heart.backgroundLatest,
-    ) { spo2, temp, body, stress, background ->
+        combine(heart.backgroundLatest, settings.monitor) { latest, prefs -> latest to prefs.temperatureFahrenheit },
+    ) { spo2, temp, body, stress, (background, fahrenheit) ->
         buildMap {
             listOf(Metric.SPO2 to spo2, Metric.SKIN_TEMPERATURE to temp, Metric.BODY_COMPOSITION to body, Metric.STRESS to stress).forEach { (metric, list) ->
-                MetricFormat.readings(list.take(8), formatter).firstOrNull()?.let { r ->
+                MetricFormat.readings(list.take(8), formatter, fahrenheit).firstOrNull()?.let { r ->
                     put(metric, TileValue(r.value, r.unit, "${r.date} ${r.time}", r.details.firstOrNull()?.second))
                 }
                 // The watch's background reading, when newer than the last measurement.
-                BackgroundReadings.tile(metric, background, list.firstOrNull()?.entity?.startedAtMs ?: 0, formatter)?.let { put(metric, it) }
+                BackgroundReadings.tile(metric, background, list.firstOrNull()?.entity?.startedAtMs ?: 0, formatter, fahrenheit)?.let { put(metric, it) }
             }
         }
     }
@@ -154,7 +154,7 @@ class HomeViewModel(
 class SettingsViewModel(
     private val repository: RecordRepository,
     private val heart: HeartRepository,
-    private val bp: BpRepository,
+    private val privacy: com.heartline.phone.data.PrivacyManager,
     private val settings: SettingsRepository,
     private val sync: PhoneSyncEngine,
     private val onApplied: (MonitorSettings) -> Unit = {},
@@ -192,11 +192,7 @@ class SettingsViewModel(
         exporter.export(repository.all(), fileName, heart.backgroundAll())
     }
 
-    fun deleteAll() = viewModelScope.launch {
-        repository.deleteAll()
-        heart.deleteAll()
-        bp.deleteAll()
-    }
+    fun deleteAll() = privacy.clear(com.heartline.shared.sync.EraseScope.HISTORY)
 }
 
 /** "Record on watch" buttons: asks the watch to show a tap-to-open notification. */

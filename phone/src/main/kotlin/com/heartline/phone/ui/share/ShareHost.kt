@@ -3,7 +3,17 @@
 
 package com.heartline.phone.ui.share
 
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.heartline.phone.ui.history.summaryPdf
+import kotlinx.coroutines.CancellationException
+import java.time.LocalDateTime
+import java.util.UUID
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
@@ -32,7 +41,6 @@ import com.heartline.shared.profile.UserProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,107 +71,237 @@ class ShareViewModel(private val settings: SettingsRepository, profiles: Profile
     val sharing: StateFlow<SettingsRepository.SharingPrefs> = settings.sharing.stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.SharingPrefs())
     val profile: StateFlow<UserProfile?> = profiles.profile.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    fun consent() = viewModelScope.launch { settings.setAiConsent() }
+    // Keep the choices and one immutable preview during rotation and while Android picks a folder.
+    internal var request by mutableStateOf<ShareRequest?>(null)
+        private set
+    internal var preview by mutableStateOf<PreparedReport?>(null)
+        private set
+    internal var busy by mutableStateOf(false)
+        private set
+    internal var started = LocalDateTime.now()
+        private set
 
-    suspend fun prefs() = settings.sharing.first()
-}
+    internal fun open(value: ShareRequest) {
+        started = LocalDateTime.now()
+        request = value
+    }
 
-/**
- * Hosts the share sheet for a screen. Call the returned function to open it for a request.
- * Handles: file name → build → save (system "create document") or share; AI apps (first-time
- * consent, text + attachment when the app takes it).
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun rememberShareSheet(vm: ShareViewModel = koinViewModel()): (ShareRequest) -> Unit {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val profile by vm.profile.collectAsStateWithLifecycle()
-    val prefs by vm.sharing.collectAsStateWithLifecycle()
-    var request by remember { mutableStateOf<ShareRequest?>(null) }
-    var targets by remember { mutableStateOf(emptyList<AiTarget>()) }
-    var pendingAi by remember { mutableStateOf<Pair<AiTarget, Boolean>?>(null) }
-    var pendingSave by remember { mutableStateOf<File?>(null) }
+    internal fun edit() {
+        preview?.file?.delete()
+        preview = null
+    }
 
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        val file = pendingSave
-        pendingSave = null
-        if (uri != null && file != null) {
-            scope.launch {
-                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } }
-                Toast.makeText(context, R.string.share_saved, Toast.LENGTH_SHORT).show()
+    internal fun close(sent: Boolean = false) {
+        if (!sent) edit()
+        preview = null
+        request = null
+    }
+
+    internal fun prepare(context: Context, choice: ShareSelection, format: ShareFormat) {
+        if (busy) return
+        val req = request ?: return
+        val person = profile.value?.reportName(sharing.value.reportName)?.takeIf { choice.includeName }
+        val subject = profile.value?.takeIf { choice.includeAge }
+        val prompt = ResultSummary.prompt(context.resources, sharing.value.prompt)
+        val fileName = FileNames.sanitize(choice.fileName, format.extension, FileNames.default(req.kind, null, started))
+        busy = true
+        viewModelScope.launch {
+            try {
+                preview = withContext(Dispatchers.IO) {
+                    val raw = format.raw
+                    val age = subject?.age()?.let { context.resources.getQuantityString(R.plurals.profile_age, it, it) }
+                    val identity = listOfNotNull(person, age).joinToString(", ").ifBlank { null }
+                    val summary = if (raw) "" else req.text("", identity).trim()
+                    val aiText = if (raw || !req.allowAi) "" else req.text(prompt, identity).trim()
+                    // A previous URI grant must never confer access to a later file with the same name.
+                    val temp = format.build("${UUID.randomUUID()}.${format.extension}", person, subject)
+                    check(temp.length() > 0)
+                    if (format.extension == "json" && temp.length() == 2L && temp.readText() == "{}") {
+                        temp.delete()
+                        throw NoData()
+                    }
+                    val dir = File(temp.parentFile, "review-${UUID.randomUUID()}")
+                    val file = File(dir, fileName)
+                    try {
+                        check(dir.mkdir() && temp.renameTo(file))
+                    } finally {
+                        temp.delete()
+                    }
+                    PreparedReport(file, format.mime, summary, aiText)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                context.feedback(if (e is NoData) R.string.review_no_data else R.string.review_error)
+            } finally {
+                busy = false
             }
         }
     }
 
-    val name = profile?.reportName(prefs.reportName)
-
-    fun fileName(req: ShareRequest, format: ShareFormat, typed: String) =
-        FileNames.sanitize(typed, format.extension, FileNames.default(req.kind, null, java.time.LocalDateTime.now()))
-
-    suspend fun build(req: ShareRequest, format: ShareFormat, typed: String) =
-        withContext(Dispatchers.IO) { format.build(fileName(req, format, typed), name, profile) }
-
-    fun sendToAi(req: ShareRequest, target: AiTarget, includeName: Boolean) = scope.launch {
-        val p = vm.prefs()
-        val person = name.takeIf { includeName }
-        val text = req.text(ResultSummary.prompt(context.resources, p.prompt), person)
-        // The report goes along when the app takes it: PDF first, else the image.
-        val format = if (p.attachPdf) req.formats.firstOrNull { target.accepts(it.mime) } else null
-        val file = format?.let { withContext(Dispatchers.IO) { it.build(fileName(req, it, defaultName(req, person)), person, profile) } }
-        runCatching { context.startActivity(AiShare.intent(context, target, text, file, format?.mime)) }
-        request = null
-    }
-
-    request?.let { req ->
-        val formats = req.formats
-        ModalBottomSheet(onDismissRequest = { request = null }, containerColor = HeartlineTheme.colors.surface) {
-            ShareSheetContent(
-                defaultName = if (formats.isNotEmpty()) defaultName(req, name) else null,
-                aiTargets = targets,
-                formats = formats.map { FormatOption(context.getString(it.label), it.extension) },
-                showAi = req.allowAi,
-                includeNameDefault = name != null,
-                onSave = { typed, i ->
-                    scope.launch {
-                        val file = build(req, formats[i], typed)
-                        pendingSave = file
-                        save.launch(file.name)
+    internal fun save(context: Context, uri: Uri, file: File) {
+        busy = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    file.inputStream().use { input ->
+                        val output = checkNotNull(context.contentResolver.openOutputStream(uri))
+                        output.use { check(input.copyTo(it) == file.length()) }
                     }
-                },
-                onShare = { typed, i ->
-                    scope.launch {
-                        val format = formats[i]
-                        val file = build(req, format, typed)
-                        val intent = Intent(Intent.ACTION_SEND)
-                            .setType(format.mime)
-                            .putExtra(Intent.EXTRA_STREAM, AiShare.uriFor(context, file))
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_via)))
-                        request = null
-                    }
-                },
-                onAi = { target, includeName ->
-                    if (prefs.consent) sendToAi(req, target, includeName) else pendingAi = target to includeName
-                },
-            )
+                }
+                file.delete()
+                close()
+                context.feedback(R.string.share_saved)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                context.feedback(R.string.review_save_error)
+            } finally {
+                busy = false
+            }
         }
     }
-    pendingAi?.let { (target, includeName) ->
-        AiConsentDialog(
-            target.label,
-            onConfirm = {
-                vm.consent()
-                pendingAi = null
-                request?.let { sendToAi(it, target, includeName) }
-            },
-            onDismiss = { pendingAi = null },
-        )
-    }
-    return { req ->
-        targets = AiShare.available(context)
-        request = req
+
+    private class NoData : Exception()
+}
+
+private fun Context.feedback(@StringRes message: Int) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+private val ShareFormat.raw get() = extension !in setOf("pdf", "png", "txt")
+
+internal data class PreparedReport(val file: File, val mime: String, val summary: String, val aiText: String) {
+    fun attachTo(target: AiTarget, attach: Boolean) = attach && target.accepts(mime)
+
+    fun intent(context: Context): Intent {
+        val intent = Intent(Intent.ACTION_SEND).setType(mime)
+        if (mime == "text/plain" && summary.length < 100_000) {
+            intent.putExtra(Intent.EXTRA_TEXT, summary)
+        } else {
+            val uri = AiShare.uriFor(context, file)
+            intent.putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            intent.clipData = android.content.ClipData.newRawUri(file.name, uri)
+        }
+        return Intent.createChooser(intent, context.getString(R.string.share_via))
     }
 }
 
-private fun defaultName(req: ShareRequest, name: String?) = FileNames.default(req.kind, name, java.time.LocalDateTime.now())
+/** Put human-readable formats first. Sensitive machine exports are always separately labelled. */
+internal fun ShareRequest.options(context: Context): List<ShareFormat> {
+    if (!allowAi) return formats
+    val offered = formats.toMutableList()
+    if (offered.none { it.extension == "pdf" }) {
+        val title = context.getString(if (kind == "BloodPressure") R.string.metric_bp else R.string.metric_hr)
+        offered.add(0, summaryPdf(context, title, text("", null).trim()))
+    }
+    if (offered.none { it.extension == "txt" }) {
+        offered += ShareFormat("txt", "text/plain", R.string.review_text) { filename, name, profile ->
+            val age = profile?.age()?.let { context.resources.getQuantityString(R.plurals.profile_age, it, it) }
+            val subject = listOfNotNull(name, age).joinToString(", ").ifBlank { null }
+            val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+            File(dir, filename).apply { writeText(text("", subject).trim()) }
+        }
+    }
+    return offered.sortedBy { it.raw }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun rememberShareSheet(vm: ShareViewModel = koinViewModel()): (ShareRequest) -> Unit {
+    val context = LocalContext.current
+    val app = context.applicationContext
+    val profile by vm.profile.collectAsStateWithLifecycle()
+    val prefs by vm.sharing.collectAsStateWithLifecycle()
+    var pendingPath by rememberSaveable { mutableStateOf<String?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val file = pendingPath?.let { File(it) }
+        val uri = result.data?.data
+        pendingPath = null
+        when {
+            result.resultCode != Activity.RESULT_OK -> context.feedback(R.string.review_cancelled)
+            file == null || uri == null -> context.feedback(R.string.review_save_error)
+            else -> vm.save(app, uri, file)
+        }
+    }
+    fun launch(action: () -> Unit) {
+        try {
+            action()
+        } catch (_: Exception) {
+            pendingPath = null
+            context.feedback(R.string.review_open_error)
+        }
+    }
+    vm.request?.let { request ->
+        val formats = remember(request) { request.options(app) }
+        val preview = vm.preview
+        val person = profile?.reportName(prefs.reportName)
+        var pendingAi by remember { mutableStateOf<AiTarget?>(null) }
+        val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !vm.busy })
+        val optionsState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        ModalBottomSheet(
+            onDismissRequest = { if (!vm.busy && pendingPath == null) vm.close() },
+            sheetState = state,
+            containerColor = HeartlineTheme.colors.surface,
+        ) {
+            when {
+                vm.busy -> LinearProgressIndicator()
+                preview == null -> optionsState.SaveableStateProvider("options") {
+                    ShareSheetContent(
+                        defaultName = FileNames.default(request.kind, null, vm.started),
+                        personalName = FileNames.default(request.kind, person, vm.started),
+                        person = person,
+                        age = profile?.age(),
+                        formats = formats.map { FormatOption(context.getString(it.label), it.extension, it.raw) },
+                        onReview = { vm.prepare(app, it, formats[it.index]) },
+                    )
+                }
+                else -> {
+                    val targets = remember(preview, prefs.attachPdf) {
+                        if (preview.aiText.isBlank() || preview.aiText.length > 100_000) emptyList()
+                        else AiShare.available(context).filter { it.acceptsText || preview.attachTo(it, prefs.attachPdf) }
+                    }
+                    SharePreview(
+                        report = preview,
+                        targets = targets,
+                        onEdit = { vm.edit() },
+                        onSave = {
+                            launch {
+                                pendingPath = preview.file.absolutePath
+                                save.launch(
+                                    Intent(Intent.ACTION_CREATE_DOCUMENT)
+                                        .addCategory(Intent.CATEGORY_OPENABLE)
+                                        .setType(preview.mime)
+                                        .putExtra(Intent.EXTRA_TITLE, preview.file.name),
+                                )
+                            }
+                        },
+                        onShare = {
+                            launch {
+                                context.startActivity(preview.intent(context))
+                                vm.close(sent = true)
+                            }
+                        },
+                        onAi = { pendingAi = it },
+                    )
+                    pendingAi?.let { target ->
+                        val attached = preview.attachTo(target, prefs.attachPdf)
+                        AiConsentDialog(
+                            target.label,
+                            preview.aiText,
+                            attached,
+                            onConfirm = {
+                                pendingAi = null
+                                launch {
+                                    val file = preview.file.takeIf { attached }
+                                    context.startActivity(AiShare.intent(context, target, preview.aiText, file, preview.mime))
+                                    vm.close(sent = attached)
+                                }
+                            },
+                            onDismiss = { pendingAi = null },
+                        )
+                    }
+                }
+            }
+        }
+    }
+    return vm::open
+}

@@ -109,3 +109,7 @@ fun PersonalNote(kind: GoodResult, modifier: Modifier = Modifier) {
         modifier = modifier.padding(top = 4.dp, start = 12.dp, end = 12.dp),
     )
 }
+
+/** Unit preference and vibration choice are shared across watch destinations. */
+val LocalFahrenheit = compositionLocalOf { false }
+val LocalWatchHaptics = compositionLocalOf { true }

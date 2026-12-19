@@ -90,8 +90,31 @@ class WatchRecordStore(
         dao.prune()
     }
 
+    suspend fun deleteThrough(throughMs: Long) = withContext(Dispatchers.IO) {
+        for (row in dao.pending()) {
+            if (row.startedAtMs <= throughMs) row.wavePath?.let { deleteFile(File(root, it)) }
+        }
+        // Interrupted transfers may have left orphaned files in the outbox.
+        File(root, "outbox").listFiles().orEmpty().filter { it.lastModified() <= throughMs }.forEach(::deleteFile)
+        for (file in File(root, SESSIONS).listFiles().orEmpty()) {
+            val atMs = runCatching { BpSessionLog.decode(file.readBytes()).header.startedAtMs }.getOrNull()
+            if ((atMs ?: file.lastModified()) <= throughMs) deleteFile(file)
+        }
+        dao.deleteThrough(throughMs)
+        messages?.deleteThrough(throughMs)
+    }
+
+    private fun deleteFile(file: File) {
+        check(!file.exists() || file.delete())
+    }
+
+    suspend fun deleteSession(id: String) = withContext(Dispatchers.IO) {
+        File(root, SESSIONS).listFiles()?.filter { it.name == "$id.hlbp" }?.forEach(::deleteFile)
+        Unit
+    }
+
     suspend fun delete(id: String) {
-        dao.get(id)?.wavePath?.let { withContext(Dispatchers.IO) { File(root, it).delete() } }
+        dao.get(id)?.wavePath?.let { withContext(Dispatchers.IO) { deleteFile(File(root, it)) } }
         dao.delete(id)
     }
 

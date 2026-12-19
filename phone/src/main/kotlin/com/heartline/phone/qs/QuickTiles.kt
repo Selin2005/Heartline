@@ -44,6 +44,10 @@ private val Context.quickTileStore by preferencesDataStore("quick_tiles")
 
 /** Which measurement the "Measure" Quick Settings tile starts (chosen in the app's settings). */
 object QuickTilePrefs {
+    suspend fun reset(context: Context) {
+        context.quickTileStore.edit { it.clear() }
+    }
+
     private val METRIC = stringPreferencesKey("measure_metric")
 
     val choices = listOf(Metric.SPO2, Metric.STRESS, Metric.SKIN_TEMPERATURE, Metric.BODY_COMPOSITION, Metric.HEART_RATE, Metric.ECG, Metric.BLOOD_PRESSURE)

@@ -102,7 +102,7 @@ import kotlin.math.roundToInt
 fun BodyCompositionScreen(
     state: BodyDetailUi,
     onBack: (() -> Unit)? = null,
-    onMeasureOnWatch: (() -> Unit)? = null,
+    onHistory: (() -> Unit)? = null, onReports: (() -> Unit)? = null, onMeasureOnWatch: (() -> Unit)? = null,
     animate: Boolean = true,
     listState: LazyListState = rememberLazyListState(),
     advancedOpen: Boolean = false,
@@ -152,6 +152,8 @@ fun BodyCompositionScreen(
             item(key = "history-title") { SectionHeader(stringResource(R.string.bp_history)) }
             item(key = "history") { Appear(animate) { t -> HistoryCard(state.entries.take(12), colors, t) } }
         }
+        onHistory?.let { open -> item { TonalPillButton(stringResource(R.string.action_view_all), open, Modifier.gutter()) } }
+        onReports?.let { open -> item { TonalPillButton(stringResource(R.string.tab_reports), open, Modifier.gutter()) } }
         item {
             Text(
                 stringResource(R.string.about_body),

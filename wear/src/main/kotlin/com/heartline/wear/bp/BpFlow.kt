@@ -131,9 +131,14 @@ fun BpFlow(
                 is BpState.Done -> {
                     val record = vm.lastRecord
                     remote.finish(MeasureOutcome.OK, recordId = record?.id, summary = record?.summary)
-                    kotlinx.coroutines.delay(com.heartline.wear.quick.REMOTE_RESULT_MS)
-                    vm.reset()
-                    onExit()
+                    // A warning stays until dismissed. Auto-close only an uncomplicated result.
+                    if (!s.requiresAttention) {
+                        kotlinx.coroutines.delay(com.heartline.wear.quick.REMOTE_RESULT_MS)
+                        if (vm.state.value === s) {
+                            vm.reset()
+                            onExit()
+                        }
+                    }
                 }
                 is BpState.CalibrationRecorded -> {
                     remote.finish(MeasureOutcome.OK)
@@ -179,7 +184,7 @@ fun BpFlow(
     LaunchedEffect(state is BpState.Done || state is BpState.CalibrationRecorded) {
         when (val s = state) {
             is BpState.Done -> vibrate(
-                if (!s.wideRange && (s.category == com.heartline.shared.bp.BpCategory.NORMAL || s.category == com.heartline.shared.bp.BpCategory.ELEVATED)) Buzz.DONE else Buzz.ATTENTION,
+                if (s.requiresAttention) Buzz.ATTENTION else Buzz.DONE,
             )
             is BpState.CalibrationRecorded -> vibrate(Buzz.DONE)
             else -> Unit
@@ -242,8 +247,8 @@ fun BpFlow(
             onMeasureAgain = { start(mode) },
             onDone = done,
         )
-        BpState.OutOfRange -> BpOutOfRangeScreen(onRetry = { vm.reset() })
-        BpState.Moving -> BpOutOfRangeScreen(moving = true, onRetry = { vm.reset() })
+        BpState.OutOfRange -> BpOutOfRangeScreen(onRetry = { start(mode) })
+        BpState.Moving -> BpOutOfRangeScreen(moving = true, onRetry = { start(mode) })
         is BpState.CalibrationRecorded -> BpCalibrationRecordedScreen(s.round, onDone = done)
         is BpState.CalibrationRetry -> BpCalibrationRetryScreen(s.round, onRetry = { start() })
         BpState.PoorSignal -> SensorErrorScreen(SensorProblem.OFF_BODY, onAction = { vm.reset() })
@@ -252,3 +257,7 @@ fun BpFlow(
         })
     }
 }
+
+internal val BpState.Done.requiresAttention: Boolean
+    get() = wideRange || beyondCalibration || safety != com.heartline.shared.bp.BpSafety.NONE || postureDiffers || notValidated ||
+        category !in setOf(com.heartline.shared.bp.BpCategory.NORMAL, com.heartline.shared.bp.BpCategory.ELEVATED)

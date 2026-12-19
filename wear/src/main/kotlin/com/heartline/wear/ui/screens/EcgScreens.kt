@@ -216,7 +216,7 @@ fun MeasuringScreen(
 
 /** Step 3: the result, then every measured detail (scroll), like the phone's recording details. */
 @Composable
-fun EcgResultScreen(result: EcgResult, averageBpm: Int?, metrics: EcgMetrics? = null, onDone: () -> Unit = {}) {
+fun EcgResultScreen(result: EcgResult, averageBpm: Int?, metrics: EcgMetrics? = null, onDone: () -> Unit = {}, onRetry: (() -> Unit)? = null) {
     val color = WearColors.severity(result.severity)
     val icon = when (result.severity) {
         Severity.NORMAL -> Icons.Rounded.Check
@@ -241,7 +241,6 @@ fun EcgResultScreen(result: EcgResult, averageBpm: Int?, metrics: EcgMetrics? = 
         if (averageBpm != null) {
             Text(stringResource(R.string.ecg_bpm_value, averageBpm), style = MaterialTheme.typography.bodyLarge, color = WearColors.onSurfaceVariant)
         }
-        com.heartline.wear.ui.components.BaselineNote(com.heartline.shared.model.Metric.ECG, averageBpm?.toFloat())
         if (result.severity == Severity.NORMAL) PersonalNote(GoodResult.ECG)
         metrics?.poorReason?.takeIf { it != EcgPoorReason.NONE }?.let { reason ->
             Text(
@@ -270,6 +269,12 @@ fun EcgResultScreen(result: EcgResult, averageBpm: Int?, metrics: EcgMetrics? = 
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
+        if (result == EcgResult.POOR_RECORDING || result == EcgResult.INCONCLUSIVE) {
+            onRetry?.let { WatchAction(stringResource(R.string.action_retry), it) }
+        } else if (result.severity != Severity.NORMAL) {
+            WatchNote(stringResource(R.string.watch_see_phone))
+        }
+        com.heartline.wear.ui.components.BaselineNote(com.heartline.shared.model.Metric.ECG, averageBpm?.toFloat())
         metrics?.let { EcgDetails(it) }
     }
         // A normal rhythm: a band of light runs once around the rim.

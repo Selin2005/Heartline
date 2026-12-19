@@ -82,8 +82,7 @@ object StressWindows {
             output.enqueueBatch(HrBatch(UUID.randomUUID().toString(), emptyList(), stress = listOf(sample), stressLimits = StressBaseline.limits(history, today)))
         }
         alert?.let {
-            output.enqueueAlert(it)
-            output.notify(it)
+            output.deliver(it)
         }
         return "score ${sample?.score ?: "-"} from ${reading.pairs} beat pairs ($context)"
     }

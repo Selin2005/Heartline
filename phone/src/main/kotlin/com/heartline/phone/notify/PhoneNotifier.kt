@@ -26,15 +26,18 @@ import com.heartline.shared.hr.HealthAlert
 import com.heartline.shared.hr.HeartTrend
 import com.heartline.shared.hr.VitalAlert
 import com.heartline.shared.hr.HrContext
-import com.heartline.shared.model.RecordSummary
+import com.heartline.shared.model.Temperature
 
-/** Mirrors watch heart alerts as phone notifications. */
+/** Phone fallback for health events, plus reminders, device requests and updates. */
 class PhoneNotifier(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     init {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ALERTS, context.getString(R.string.channel_alerts), NotificationManager.IMPORTANCE_HIGH),
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_DEVICES, context.getString(R.string.channel_link_requests), NotificationManager.IMPORTANCE_DEFAULT),
         )
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_REMINDERS, context.getString(R.string.channel_reminders), NotificationManager.IMPORTANCE_DEFAULT),
@@ -44,48 +47,34 @@ class PhoneNotifier(private val context: Context) {
         )
     }
 
-    fun alert(alert: HealthAlert) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val (title, text) = context.getString(alertTitle(alert)) to alertText(context, alert)
-        // The rises after getting up have their own report; everything else opens the list.
-        val open = if (alert.trend == HeartTrend.POSTURAL_RISE) {
-            openPending(alert.id.hashCode(), POSTURAL_ROUTE)
-        } else {
-            PendingIntent.getActivity(
-                context,
-                0,
-                Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN_ALERTS, true),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
+    fun alert(alert: HealthAlert, fahrenheit: Boolean = false): Boolean {
+        if (!canNotify(CHANNEL_ALERTS)) return false
+        val text = alertText(context, alert, fahrenheit)
+        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_heart)
+            .setContentTitle(title(context, alert))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setWhen(alert.atMs)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setLocalOnly(true)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setContentIntent(openPending(alert.id.hashCode(), "alerts/${alert.id}"))
+            .build()
+        return try {
+            manager.notify(alert.id, 0, notification)
+            true
+        } catch (_: SecurityException) {
+            false
         }
-        manager.notify(
-            alert.id.hashCode(),
-            NotificationCompat.Builder(context, CHANNEL_ALERTS)
-                .setSmallIcon(R.drawable.ic_heart)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setAutoCancel(true)
-                .setContentIntent(open)
-                .build(),
-        )
     }
 
-    /** A confirmed very high or low blood-pressure reading: check with a cuff (wellness wording, not a diagnosis). */
-    fun bpSafety(reading: RecordSummary.BloodPressure) {
-        val high = reading.safety == BpSafety.VERY_HIGH
-        simple(
-            BP_SAFETY_ID,
-            context.getString(if (high) R.string.alert_bp_high_title else R.string.alert_bp_low_title, reading.systolic, reading.diastolic),
-            context.getString(if (high) R.string.bp_safety_high else R.string.bp_safety_low),
-            "blood_pressure",
-            CHANNEL_ALERTS,
-        )
-    }
+    fun dismiss(id: String) = manager.cancel(id, 0)
 
     /** Fallback for a watch "open on phone" request when the direct launch didn't happen. */
     fun setupRequest(target: SetupTarget) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (!canNotify(CHANNEL_DEVICES)) return
         val (title, text) = when (target) {
             SetupTarget.PROFILE -> R.string.setup_notif_profile_title to R.string.setup_notif_profile_text
             SetupTarget.BP_CALIBRATION -> R.string.setup_notif_calibration_title to R.string.setup_notif_calibration_text
@@ -100,7 +89,8 @@ class PhoneNotifier(private val context: Context) {
         )
         manager.notify(
             SETUP_ID,
-            NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            NotificationCompat.Builder(context, CHANNEL_DEVICES)
+                .setLocalOnly(true)
                 .setSmallIcon(R.drawable.ic_heart)
                 .setContentTitle(context.getString(title))
                 .setContentText(context.getString(text))
@@ -118,12 +108,12 @@ class PhoneNotifier(private val context: Context) {
         SetupTarget.BP_CALIBRATION.phoneRoute,
     )
 
-    /** The Friday summary: [title] and one line of the week in numbers; opens Home. */
     fun updateAvailable(version: String, beta: Boolean) = simple(
         UPDATE_ID,
         context.getString(if (beta) R.string.update_notif_beta_title else R.string.update_notif_title, version),
         context.getString(R.string.update_notif_text),
         UPDATES_ROUTE,
+        CHANNEL_UPDATES,
     )
 
     /** The update download's ongoing notification (the foreground job's), with a Cancel action. */
@@ -149,6 +139,7 @@ class PhoneNotifier(private val context: Context) {
             context.getString(R.string.update_notif_ready_title, version),
             context.getString(R.string.update_notif_ready_text),
             UPDATES_INSTALL_ROUTE,
+            CHANNEL_UPDATES,
         )
     }
 
@@ -159,12 +150,12 @@ class PhoneNotifier(private val context: Context) {
      * it open the confirmation itself: the notification opens it.
      */
     fun installConfirm(confirm: Intent) {
-        if (!canNotify()) return
+        if (!canNotify(CHANNEL_UPDATES)) return
         val open = PendingIntent.getActivity(context, UPDATE_READY_ID, confirm, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         manager.cancel(UPDATE_READY_ID)
         manager.notify(
             UPDATE_READY_ID,
-            NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            NotificationCompat.Builder(context, CHANNEL_UPDATES)
                 .setSmallIcon(R.drawable.ic_heart)
                 .setContentTitle(context.getString(R.string.update_notif_confirm_title))
                 .setContentText(context.getString(R.string.update_notif_confirm_text))
@@ -180,9 +171,11 @@ class PhoneNotifier(private val context: Context) {
         context.getString(R.string.update_notif_failed_title),
         context.getString(R.string.update_notif_failed_text),
         UPDATES_ROUTE,
+        CHANNEL_UPDATES,
     )
 
-    fun weeklySummary(title: String, text: String) = simple(WEEKLY_ID, title, text, SetupTarget.HOME.phoneRoute)
+    fun weeklySummary(title: String, text: String, day: Long = java.time.LocalDate.now().toEpochDay()) =
+        simple(WEEKLY_ID, title, text, "reports/$day")
 
     fun dailyReminder() = simple(
         DAILY_ID,
@@ -191,7 +184,10 @@ class PhoneNotifier(private val context: Context) {
         SetupTarget.HOME.phoneRoute,
     )
 
-    private fun canNotify() = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    private fun canNotify(channel: String) =
+        manager.areNotificationsEnabled() && manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE &&
+            (android.os.Build.VERSION.SDK_INT < 33 ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 
     private fun openPending(id: Int, route: String) = PendingIntent.getActivity(
         context,
@@ -201,11 +197,13 @@ class PhoneNotifier(private val context: Context) {
     )
 
     private fun simple(id: Int, title: String, text: String, route: String, channel: String = CHANNEL_REMINDERS) {
-        if (!canNotify()) return
+        if (!canNotify(channel)) return
         val open = openPending(id, route)
         manager.notify(
             id,
             NotificationCompat.Builder(context, channel)
+                .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+                .setLocalOnly(channel == CHANNEL_UPDATES)
                 .setSmallIcon(R.drawable.ic_heart)
                 .setContentTitle(title)
                 .setContentText(text)
@@ -217,6 +215,14 @@ class PhoneNotifier(private val context: Context) {
     }
 
     companion object {
+        fun title(context: Context, alert: HealthAlert): String {
+            val sys = alert.bpSystolic
+            val dia = alert.bpDiastolic
+            if (sys == null || dia == null) return context.getString(alertTitle(alert))
+            val high = BpSafety.of(sys, dia) == BpSafety.VERY_HIGH
+            return context.getString(if (high) R.string.alert_bp_high_title else R.string.alert_bp_low_title, sys, dia)
+        }
+
         fun alertTitle(alert: HealthAlert) = when (alert.vital) {
             VitalAlert.SPO2_LOW -> R.string.alert_spo2_low_title
             VitalAlert.SPO2_NIGHTS -> R.string.alert_spo2_nights_title
@@ -240,12 +246,18 @@ class PhoneNotifier(private val context: Context) {
         }
 
         /** The alert's text, naming the limit crossed and what the wearer was doing when known. */
-        fun alertText(context: Context, alert: HealthAlert): String {
+        fun alertText(context: Context, alert: HealthAlert, fahrenheit: Boolean = false): String {
+            val sys = alert.bpSystolic
+            val dia = alert.bpDiastolic
+            if (sys != null && dia != null) {
+                val high = BpSafety.of(sys, dia) == BpSafety.VERY_HIGH
+                return context.getString(if (high) R.string.bp_safety_high else R.string.bp_safety_low)
+            }
             val bpm = alert.bpm ?: 0
             val limit = alert.threshold
             val normal = alert.normal
             fun percent(n: Int) = if (n <= 0) 0 else kotlin.math.abs(bpm - n) * 100 / n
-            val change = alert.value?.let { "%.1f".format(it) } ?: ""
+            val change = alert.value?.let { Temperature.format(it.toDouble(), fahrenheit, delta = true).removePrefix("+") } ?: ""
             when (alert.vital) {
                 VitalAlert.SPO2_LOW -> return context.getString(R.string.alert_spo2_low_text, bpm, limit ?: 90)
                 VitalAlert.STRESS -> return context.getString(R.string.alert_stress_text)
@@ -282,7 +294,6 @@ class PhoneNotifier(private val context: Context) {
 
         const val CALIBRATION_ID = 7_002
         const val DAILY_ID = 7_003
-        const val BP_SAFETY_ID = 7_004
         const val WEEKLY_ID = 7_005
         const val UPDATE_ID = 7_006
         const val UPDATE_PROGRESS_ID = 7_007
@@ -298,6 +309,7 @@ class PhoneNotifier(private val context: Context) {
         const val CHANNEL_REMINDERS = "reminders"
         const val SETUP_ID = 7_001
         const val CHANNEL_ALERTS = "alerts"
+        const val CHANNEL_DEVICES = "devices"
         const val EXTRA_OPEN_ALERTS = "open_alerts"
     }
 }

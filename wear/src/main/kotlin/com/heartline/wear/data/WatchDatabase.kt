@@ -44,6 +44,9 @@ interface WatchRecordDao {
     @Query("SELECT * FROM records ORDER BY startedAtMs DESC LIMIT :limit")
     fun recent(limit: Int = 50): Flow<List<WatchRecordEntity>>
 
+    @Query("DELETE FROM records WHERE startedAtMs <= :throughMs")
+    suspend fun deleteThrough(throughMs: Long)
+
     @Query("DELETE FROM records WHERE id = :id")
     suspend fun delete(id: String)
 
@@ -66,6 +69,9 @@ interface MessageDao {
 
     @Query("SELECT * FROM messages ORDER BY createdAtMs LIMIT 200")
     suspend fun pending(): List<MessageEntity>
+
+    @Query("DELETE FROM messages WHERE createdAtMs <= :throughMs")
+    suspend fun deleteThrough(throughMs: Long)
 
     @Query("DELETE FROM messages WHERE id = :id")
     suspend fun delete(id: String)

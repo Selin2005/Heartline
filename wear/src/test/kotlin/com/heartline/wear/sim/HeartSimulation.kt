@@ -112,11 +112,9 @@ class HeartSimulation(
 
         override suspend fun enqueueBatch(batch: HrBatch) = Unit
 
-        override suspend fun enqueueAlert(alert: HealthAlert) {
+        override suspend fun deliver(alert: HealthAlert) {
             alerts += alert
         }
-
-        override fun notify(alert: HealthAlert) = Unit
     }
 
     private var ids = 0

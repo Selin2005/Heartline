@@ -100,6 +100,9 @@ private object Routes {
     const val LAUNCHER = "launcher"
     const val ECG = MainActivity.ROUTE_ECG
     const val HISTORY = "history"
+    const val RECORD = "record/{id}"
+    const val METRIC_HISTORY = "history/{metric}"
+    const val ALERT = "alerts/{id}"
     const val HEART_RATE = MainActivity.ROUTE_HEART_RATE
     const val BLOOD_PRESSURE = MainActivity.ROUTE_BP
     const val BP_CALIBRATION = MainActivity.ROUTE_BP_CALIBRATION
@@ -125,7 +128,8 @@ private object Routes {
     const val REMOTE = "remote/{metric}?session={session}&round={round}"
 
     /** Screens the phone, notifications, tiles and complications may open. */
-    fun isExternal(route: String) = route in setOf(ECG, HEART_RATE, BLOOD_PRESSURE, BP_CALIBRATION, HISTORY) ||
+    fun isExternal(route: String) = route in setOf(ECG, HEART_RATE, BLOOD_PRESSURE, BP_CALIBRATION, HISTORY, BREATHE) ||
+        Regex("alerts/[a-zA-Z0-9._:-]{1,128}").matches(route) ||
         (route.startsWith("quick/") && Metric.entries.any { route == quick(it) }) ||
         com.heartline.shared.measure.RemoteMeasureLink.parse(route) != null
 }
@@ -252,6 +256,8 @@ fun HeartlineWearApp() {
         CompositionLocalProvider(
             LocalUserName provides userName,
             LocalCelebrations provides monitor.celebrations,
+            com.heartline.wear.ui.components.LocalFahrenheit provides monitor.temperatureFahrenheit,
+            com.heartline.wear.ui.components.LocalWatchHaptics provides monitor.haptics,
             com.heartline.wear.ui.components.LocalBaselines provides baselines,
         ) {
         AppScaffold(timeText = { TimeText() }) {
@@ -299,7 +305,7 @@ fun HeartlineWearApp() {
                     SensorProblem.PERMISSION -> PermissionsScreen(onAllow = { permissions.launch(SetupPermissions.requested) })
                     else -> SensorErrorScreen(g.problem, onAction = { gate.recheckSensors() })
                 }
-                is GateState.Ready -> AppNavHost(nav, gate)
+                is GateState.Ready -> AppNavHost(nav, gate, g.offline)
             }
         }
         }
@@ -307,7 +313,7 @@ fun HeartlineWearApp() {
 }
 
 @Composable
-private fun AppNavHost(nav: NavHostController, gate: SetupGateViewModel) {
+private fun AppNavHost(nav: NavHostController, gate: SetupGateViewModel, offline: Boolean) {
     val activity = LocalActivity.current
     val exit: () -> Unit = { nav.exit(activity) }
     val launcher: LauncherViewModel = koinViewModel()
@@ -322,6 +328,7 @@ private fun AppNavHost(nav: NavHostController, gate: SetupGateViewModel) {
                     LauncherScreen(
                         state.entries,
                         header = state.header,
+                        offline = offline,
                         celebrate = celebrate,
                         onOpen = { nav.navigate(Routes.measure(it)) },
                         onOptions = { nav.navigate(Routes.options(it)) },
@@ -332,7 +339,11 @@ private fun AppNavHost(nav: NavHostController, gate: SetupGateViewModel) {
                 is LauncherState.Problem -> SensorErrorScreen(state.problem, onAction = {
                     if (state.problem == SensorProblem.SDK_POLICY) nav.navigate(Routes.DEV_MODE) else launcher.connect()
                 })
-                LauncherState.Loading -> LauncherScreen(emptyList())
+                LauncherState.Loading -> CheckingScreen(
+                    Icons.Rounded.PhoneAndroid,
+                    stringResource(R.string.app_name),
+                    stringResource(R.string.watch_home_checking),
+                )
             }
         }
         composable(Routes.ECG) { EcgFlow(onExit = exit) }
@@ -362,7 +373,9 @@ private fun AppNavHost(nav: NavHostController, gate: SetupGateViewModel) {
         composable(Routes.BP_CALIBRATION) { BpFlow(onExit = exit, calibrationSession = true) }
         composable(Routes.QUICK) { entry ->
             val metric = Metric.valueOf(entry.arguments?.getString("metric") ?: Metric.SPO2.name)
-            QuickFlow(metric, onExit = exit)
+            QuickFlow(metric, onExit = exit, onBreathe = {
+                nav.navigate(Routes.BREATHE) { popUpTo(Routes.QUICK) { inclusive = true } }
+            })
         }
         composable(Routes.OPTIONS) { entry ->
             val metric = Metric.valueOf(entry.arguments?.getString("metric") ?: Metric.ECG.name)
@@ -380,7 +393,7 @@ private fun AppNavHost(nav: NavHostController, gate: SetupGateViewModel) {
                 },
                 onHistory = {
                     nav.popBackStack()
-                    nav.navigate(Routes.HISTORY)
+                    nav.navigate("history/${metric.name}")
                 },
             )
         }
@@ -441,10 +454,36 @@ private fun AppNavHost(nav: NavHostController, gate: SetupGateViewModel) {
                 onDone = exit,
             )
         }
+        composable(Routes.ALERT) { entry ->
+            val id = entry.arguments?.getString("id")
+            val notifier: com.heartline.wear.monitor.WatchNotifier = koinInject()
+            val alert = remember(id) { id?.let { notifier.getAlert(it) } }
+            val output: com.heartline.wear.monitor.WatchMonitorOutput = koinInject()
+            LaunchedEffect(alert?.id) { alert?.let { output.markAlertRead(it.id) } }
+            com.heartline.wear.ui.screens.AlertScreen(
+                alert,
+                onDone = exit,
+                onMeasure = { nav.navigate(Routes.measure(it)) },
+                onBreathe = { nav.navigate(Routes.BREATHE) },
+            )
+        }
+        composable(Routes.METRIC_HISTORY) { entry ->
+            val metric = Metric.entries.firstOrNull { it.name == entry.arguments?.getString("metric") }
+            val vm: HistoryViewModel = koinViewModel()
+            val items by vm.items.collectAsStateWithLifecycle()
+            HistoryScreen(items.filter { it.metric == metric }, metric) { nav.navigate("record/${Uri.encode(it)}") }
+        }
         composable(Routes.HISTORY) {
             val vm: HistoryViewModel = koinViewModel()
             val items by vm.items.collectAsStateWithLifecycle()
-            HistoryScreen(items)
+            HistoryScreen(items) { nav.navigate("record/${Uri.encode(it)}") }
+        }
+        composable(Routes.RECORD) { entry ->
+            val id = entry.arguments?.getString("id")
+            val vm: HistoryViewModel = koinViewModel()
+            val items by vm.items.collectAsStateWithLifecycle()
+            val item = items.firstOrNull { it.id == id }
+            com.heartline.wear.ui.screens.WatchRecordScreen(item, onDone = exit)
         }
     }
 }

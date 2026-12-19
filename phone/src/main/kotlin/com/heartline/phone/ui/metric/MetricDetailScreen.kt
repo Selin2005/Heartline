@@ -46,6 +46,7 @@ import com.heartline.phone.ui.model.Spo2TodayUi
 import com.heartline.shared.vitals.Spo2Outcome
 import com.heartline.phone.ui.theme.HeartlineTheme
 import com.heartline.shared.model.Metric
+import com.heartline.shared.model.Temperature
 
 private val Metric.about: Int
     get() = when (this) {
@@ -90,7 +91,7 @@ private fun Spo2TodayCard(t: Spo2TodayUi) {
     }
 }
 
-private fun spo2OutcomeText(outcome: Spo2Outcome) = when (outcome) {
+internal fun spo2OutcomeText(outcome: Spo2Outcome) = when (outcome) {
     Spo2Outcome.MEASURED -> R.string.spo2_try_measured_plain
     Spo2Outcome.MOVING -> R.string.spo2_try_moving
     Spo2Outcome.LOW_BATTERY -> R.string.spo2_try_battery
@@ -127,10 +128,10 @@ private fun BackgroundCard(metric: Metric, bg: BackgroundVitalsUi) {
                     Modifier.weight(1f),
                 )
             } else {
-                StatColumn(stringResource(R.string.vitals_usual_night), bg.usualNight?.let { "%.1f °C".format(it) } ?: "–", Modifier.weight(1f))
+                StatColumn(stringResource(R.string.vitals_usual_night), bg.usualNight?.let { Temperature.format(it.toDouble(), bg.fahrenheit) } ?: "–", Modifier.weight(1f))
                 StatColumn(
                     stringResource(R.string.vitals_last_night),
-                    if (bg.learning) stringResource(R.string.vitals_learning) else bg.lastNight?.let { "%+.1f °C".format(it) } ?: "–",
+                    if (bg.learning) stringResource(R.string.vitals_learning) else bg.lastNight?.let { Temperature.format(it.toDouble(), bg.fahrenheit, delta = true) } ?: "–",
                     Modifier.weight(1f),
                 )
             }
@@ -242,7 +243,7 @@ private fun StressCard(st: BackgroundStressUi) {
 
 /** Shared detail layout for SpO2, skin temperature, body composition and stress. */
 @Composable
-fun MetricDetailScreen(state: MetricDetailUi, onBack: (() -> Unit)? = null, onMeasureOnWatch: (() -> Unit)? = null) {
+fun MetricDetailScreen(state: MetricDetailUi, onBack: (() -> Unit)? = null, onHistory: (() -> Unit)? = null, onReports: (() -> Unit)? = null, onMeasureOnWatch: (() -> Unit)? = null) {
     val colors = HeartlineTheme.colors
     val color = colors.metric(state.metric)
     ReachabilityScaffold(
@@ -290,6 +291,8 @@ fun MetricDetailScreen(state: MetricDetailUi, onBack: (() -> Unit)? = null, onMe
             item { SectionHeader(stringResource(R.string.bp_history)) }
             item { HistoryRows(state.readings.take(14)) }
         }
+        onHistory?.let { open -> item { TonalPillButton(stringResource(R.string.action_view_all), open, Modifier.gutter()) } }
+        onReports?.let { open -> item { TonalPillButton(stringResource(R.string.tab_reports), open, Modifier.gutter()) } }
         item {
             Text(
                 stringResource(state.metric.about),

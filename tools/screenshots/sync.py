@@ -91,7 +91,7 @@ PHONE = [
         ("bp_calibration_round_measuring", "Calibration: the watch measuring a round"),
         ("bp_calibration_done", "Calibration done"),
     ]),
-    ("heart-rate", "Heart rate and alerts", "Heart rate over the day and week, resting rate, HRV and rhythm alerts.", [
+    ("heart-rate", "Heart rate", "Heart rate over the day and week, resting rate and HRV.", [
         ("heart_rate", "Heart rate"),
         ("heart_rate_empty", "Heart rate, no data yet"),
         ("heart_rate_postural", "Heart rate with the link to the report of rises after getting up"),
@@ -104,8 +104,10 @@ PHONE = [
         ("postural_report_page", "After getting up: the PDF report for a doctor"),
         ("hr_chart_selected", "Day chart with a selected hour"),
         ("hr_chart_week", "Week chart"),
-        ("alerts", "Irregular rhythm and high / low heart rate alerts"),
-        ("alerts_postural", "Alerts with a heart-rate-after-getting-up notice"),
+    ]),
+    ("hostory", "Hostory", "Measurements and health notifications with filters by metric and date.", [
+        ("alerts_postural", "Measurements and notifications together"),
+        ("alerts", "Notifications filter"),
     ]),
     ("more-measurements", "SpO₂, temperature and stress", "Blood oxygen, skin temperature and stress details.", [
         ("spo2", "Blood oxygen"),

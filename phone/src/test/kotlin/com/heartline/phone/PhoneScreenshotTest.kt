@@ -22,11 +22,22 @@ import com.heartline.phone.ui.onboarding.OnboardingScreen
 import com.heartline.phone.ui.bp.BpCalibrationScreen
 import com.heartline.phone.ui.bp.BpHomeScreen
 import com.heartline.phone.ui.about.AboutScreen
-import com.heartline.phone.ui.heart.AlertsScreen
+import com.heartline.phone.data.AlertEntity
+import com.heartline.phone.ui.history.HistoryFilter
+import com.heartline.phone.ui.history.HistoryPage
+import com.heartline.phone.ui.history.HistoryScreen
+import com.heartline.phone.ui.history.Period
+import com.heartline.phone.ui.history.ResultFilter
+import com.heartline.phone.ui.history.Source
+import com.heartline.phone.ui.history.TimelineEntry
+import com.heartline.phone.ui.history.withEvents
+import com.heartline.phone.ui.model.AlertUi
+import com.heartline.shared.model.Metric
+import java.time.LocalDate
+import java.time.ZoneOffset
 import com.heartline.phone.ui.body.BodyCompositionScreen
 import com.heartline.phone.ui.metric.MetricDetailScreen
 import com.heartline.phone.ui.profile.ProfileScreen
-import com.heartline.shared.model.Metric
 import com.heartline.shared.profile.Gender
 import com.heartline.phone.link.WatchLinkUi
 import com.heartline.shared.sync.PeerProbe
@@ -126,7 +137,7 @@ class PhoneScreenshotTest(private val theme: String) {
 
     @Test fun heartRateEmpty() = shot("heart_rate_empty") { HeartRateScreen(HeartRateUi(), onBack = {}) }
 
-    @Test fun alerts() = shot("alerts") { AlertsScreen(SampleData.alerts, onBack = {}) }
+    @Test fun alerts() = shot("alerts") { HistoryWithAlerts(SampleData.alerts, alertsOnly = true) }
 
     @Test fun heartRatePostural() = shot("heart_rate_postural") { HeartRateScreen(SampleData.heartRate.copy(postural = SampleData.posturalBanner), onBack = {}) }
 
@@ -149,7 +160,7 @@ class PhoneScreenshotTest(private val theme: String) {
         com.heartline.phone.ui.heart.RiseDetailScreen(rise, SampleData.riseCurve(67, 104), 30, onBack = {})
     }
 
-    @Test fun alertsPostural() = shot("alerts_postural") { AlertsScreen(listOf(SampleData.posturalAlert) + SampleData.alerts, onBack = {}) }
+    @Test fun alertsPostural() = shot("alerts_postural") { HistoryWithAlerts(listOf(SampleData.posturalAlert) + SampleData.alerts, alertsOnly = false) }
 
     @Test fun bloodPressure() = shot("bp_home") { BpHomeScreen(SampleData.bpHome, onBack = {}) }
 
@@ -429,23 +440,35 @@ class PhoneScreenshotTest(private val theme: String) {
     @Test fun shareSheet() = shot("share_sheet") {
         Box(Modifier.background(HeartlineTheme.colors.surface).padding(top = 24.dp)) {
             com.heartline.phone.ui.share.ShareSheetContent(
-                defaultName = "Heartline_ECG_Sara-Karimi_2026-09-24_09-41",
-                aiTargets = listOf(
-                    com.heartline.phone.share.AiTarget("com.anthropic.claude", "Claude", null, acceptsPdf = true),
-                    com.heartline.phone.share.AiTarget("com.openai.chatgpt", "ChatGPT", null, acceptsPdf = true),
-                    com.heartline.phone.share.AiTarget("com.google.android.apps.bard", "Gemini", null, acceptsPdf = false),
-                    com.heartline.phone.share.AiTarget("ai.x.grok", "Grok", null, acceptsPdf = false),
+                defaultName = "Heartline_ECG_2026-09-24_09-41",
+                person = "Sara Karimi",
+                personalName = "Heartline_ECG_Sara-Karimi_2026-09-24_09-41",
+                age = 36,
+                formats = listOf(
+                    com.heartline.phone.ui.share.FormatOption("PDF", "pdf"),
+                    com.heartline.phone.ui.share.FormatOption("Image", "png"),
+                    com.heartline.phone.ui.share.FormatOption("Text", "txt"),
                 ),
-                formats = listOf(com.heartline.phone.ui.share.FormatOption("PDF", "pdf"), com.heartline.phone.ui.share.FormatOption("Image", "png")),
-                onSave = { _, _ -> },
-                onShare = { _, _ -> },
+                onReview = {},
             )
         }
     }
 
     @Test fun shareSheetNoAi() = shot("share_sheet_no_ai") {
         Box(Modifier.background(HeartlineTheme.colors.surface).padding(top = 24.dp)) {
-            com.heartline.phone.ui.share.ShareSheetContent(defaultName = null, aiTargets = emptyList())
+            com.heartline.phone.ui.share.SharePreview(
+                com.heartline.phone.ui.share.PreparedReport(
+                    java.io.File("Heartline_HeartRate.txt"),
+                    "text/plain",
+                    "Heart rate · Sep 24, 2026 · UTC\n09:00–09:30 · 56–81 bpm",
+                    "",
+                ),
+                targets = emptyList(),
+                onEdit = {},
+                onSave = {},
+                onShare = {},
+                onAi = {},
+            )
         }
     }
 
@@ -487,4 +510,22 @@ class PhoneScreenshotTest(private val theme: String) {
     @Test fun homeNoWatch() = shot("home_no_watch") { HomeScreen(SampleData.home, watchLink = WatchLinkUi(PeerProbe.NO_DEVICE)) }
 
     @Test fun devModeHelp() = shot("dev_mode_help") { com.heartline.phone.ui.help.DevModeHelpScreen(onBack = {}) }
+}
+
+@Composable
+private fun HistoryWithAlerts(alerts: List<AlertUi>, alertsOnly: Boolean) {
+    val day = LocalDate.of(2026, 9, 24)
+    val period = Period(day, 30, ZoneOffset.UTC)
+    val filter = HistoryFilter(null, Source.ALL, ResultFilter.ALL, alertsOnly)
+    val start = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    val events = alerts.mapIndexed { index, alert ->
+        AlertEntity(
+            alert.id, alert.kind, start + (10 - index) * 3_600_000L, alert.bpm, alert.windows,
+            read = alert.read, threshold = alert.threshold, context = alert.context, trend = alert.trend,
+            vital = alert.vital, value = alert.value,
+        )
+    }
+    val automatic = com.heartline.phone.ui.history.Automatic(start + 39_600_000L, com.heartline.shared.hr.HrContext.REST, 65, range = 60..72)
+    val rows = mapOf(day to listOf(TimelineEntry(Metric.HEART_RATE, automatic.at, automatic = listOf(automatic))))
+    HistoryScreen(period, day, HistoryPage(rows.withEvents(period, filter, events, emptyList()), null, false), filter)
 }

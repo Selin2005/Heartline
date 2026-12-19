@@ -21,7 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalUriHandler
+import com.heartline.phone.ui.legal.rememberOpenLink
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.heartline.phone.R
@@ -44,10 +44,7 @@ fun AboutScreen(
     listState: LazyListState = rememberLazyListState(),
 ) {
     val colors = HeartlineTheme.colors
-    val uri = LocalUriHandler.current
-    fun open(url: String) {
-        runCatching { uri.openUri(url) }
-    }
+    val open = rememberOpenLink()
     ReachabilityScaffold(title = stringResource(R.string.settings_about), subtitle = stringResource(R.string.settings_version, versionName), onBack = onBack, listState = listState) {
         listOf(
             R.string.about_use_title to R.string.about_use_body,

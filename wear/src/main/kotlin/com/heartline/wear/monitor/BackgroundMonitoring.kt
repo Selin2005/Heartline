@@ -218,6 +218,12 @@ class BackgroundHeart(
     /** Each window is a fresh check: no spacing inside the monitor, the worker does the scheduling. */
     val irn = HeartMonitor(irnOutput, { false }, { settings().normalized().copy(heartRateAlertsEnabled = false) }, activity, age, sex, zone, windowEveryMs = 0, steps = steps)
 
+    suspend fun clearHistory(clearStore: () -> Unit) = lock.withLock {
+        trends.clearHistory()
+        irn.clearHistory()
+        clearStore()
+    }
+
     suspend fun onPassive(samples: List<HrSample>) = lock.withLock {
         samples.sortedBy { it.tsMs }.forEach { trends.onSample(it) }
         // Close the last minute too: the next delivery may be minutes away, or in a new process.

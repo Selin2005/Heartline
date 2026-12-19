@@ -79,8 +79,6 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Logs and screenshots
+      label: Reproduction details
       description: |
-        In the phone app: Settings → Help & diagnostics → Export logs, then drag both files
-        (heartline-phone-….log and heartline-watch-….log) here. Names are already removed; check for
-        anything else you'd rather not share.
+        Use sample data only. Never upload diagnostics, personal screenshots or real readings.

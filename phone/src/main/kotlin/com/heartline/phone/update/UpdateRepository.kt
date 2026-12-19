@@ -25,6 +25,10 @@ private val Context.updateStore by preferencesDataStore("updates")
  * release keeps you there). The user can pick another track in Settings → Updates.
  */
 class UpdateRepository(private val context: Context, private val installedVersion: String) {
+    suspend fun reset() {
+        context.updateStore.edit { it.clear() }
+    }
+
     data class Prefs(
         val autoCheck: Boolean = true,
         /** Which releases are offered: stable → stable; beta → beta + stable; dev → everything. */

@@ -21,7 +21,23 @@ data class EcgRecordUi(
     val sampleRateHz: Int,
     val samples: FloatArray? = null,
     val metrics: EcgMetrics? = null,
-)
+    val startedAtMs: Long? = metrics?.startedAtMs?.takeIf { it > 0 },
+) {
+    val summaryBpm get() = averageBpm ?: metrics?.averageBpm
+    val reportTime get() = startedAtMs?.let { com.heartline.phone.share.reportTime(it) } ?: "$date · $time"
+
+    /** Metadata and analysis can arrive from different app versions. Keep one date and rate throughout. */
+    val displayMetrics: EcgMetrics? get() = metrics?.let { m ->
+        val start = startedAtMs ?: m.startedAtMs
+        m.copy(startedAtMs = start, endedAtMs = start + (m.endedAtMs - m.startedAtMs).coerceAtLeast(0), averageBpm = summaryBpm)
+    }
+
+    val waveNote: Int? get() = when {
+        samples == null || samples.isEmpty() || sampleRateHz <= 0 -> com.heartline.phone.R.string.review_wave_missing
+        samples.size < durationSec.toLong() * sampleRateHz -> com.heartline.phone.R.string.review_wave_short
+        else -> null
+    }
+}
 
 data class EcgListState(val records: List<EcgRecordUi> = emptyList(), val loading: Boolean = true) {
     val latest get() = records.firstOrNull()

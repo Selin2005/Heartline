@@ -27,6 +27,10 @@ class ProfileRepository(private val context: Context, private val sync: () -> Ph
         p[key]?.let { runCatching { Protocol.json.decodeFromString<UserProfile>(it) }.getOrNull() }
     }
 
+    suspend fun reset() {
+        context.profileStore.edit { it.clear() }
+    }
+
     suspend fun save(profile: UserProfile) {
         context.profileStore.edit { it[key] = Protocol.json.encodeToString(profile) }
         sync().sendProfile(profile)

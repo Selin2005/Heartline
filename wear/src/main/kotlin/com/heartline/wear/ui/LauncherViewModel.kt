@@ -3,6 +3,8 @@
 
 package com.heartline.wear.ui
 
+import com.heartline.shared.model.Temperature
+import com.heartline.wear.ui.screens.wideEstimate
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -62,6 +64,11 @@ class LauncherPrefs(context: Context) {
 
     private fun load(): List<Metric> = prefs.getString(KEY, null).orEmpty().split(',').mapNotNull { n -> Metric.entries.firstOrNull { it.name == n } }
 
+    fun reset() {
+        prefs.edit().clear().apply()
+        state.value = emptyList()
+    }
+
     fun toggle(metric: Metric) {
         val next = if (metric in state.value) state.value - metric else state.value + metric
         prefs.edit().putString(KEY, next.joinToString(",") { it.name }).apply()
@@ -102,13 +109,21 @@ class LauncherViewModel(
 
     val state: StateFlow<LauncherState> = combine(gateway.state, store.history, personal) { gatewayState, recent, (profile, pinned, monitor) ->
         when (gatewayState) {
-            is GatewayState.Connected -> LauncherState.Ready(
-                order(MetricRequirements.supportedMetrics(gatewayState.trackers), recent, pinned, now()).map { metric ->
+            is GatewayState.Connected -> {
+                val supported = MetricRequirements.supportedMetrics(gatewayState.trackers)
+                val entries = order(supported, recent, pinned, now()).map { metric ->
                     val last = recent.firstOrNull { it.kind.metric == metric }
-                    LauncherEntry(metric, last?.let(::lastValue), last?.startedAtMs, last?.let(::severity), metric in pinned)
-                },
-                header(recent, profile, now(), zone(), monitor.dailyGoal),
-            )
+                    LauncherEntry(
+                        metric,
+                        last?.let { lastValue(it, monitor.temperatureFahrenheit) },
+                        last?.startedAtMs,
+                        last?.let(::severity),
+                        metric in pinned,
+                        last?.summary?.let { needsReview(it) } == true,
+                    )
+                }
+                LauncherState.Ready(entries, header(recent, profile, now(), zone(), monitor.dailyGoal, supported))
+            }
             is GatewayState.Failed -> LauncherState.Problem(gatewayState.problem, gatewayState.resolvable)
             else -> LauncherState.Loading
         }
@@ -146,12 +161,12 @@ class LauncherViewModel(
             return pinned.filter { it in supported } + rest
         }
 
-        fun header(recent: List<RecordMeta>, profile: UserProfile?, nowMs: Long, zone: ZoneId, goal: List<Metric> = TodayChecks.DEFAULT): LauncherHeader {
+        fun header(recent: List<RecordMeta>, profile: UserProfile?, nowMs: Long, zone: ZoneId, goal: List<Metric> = TodayChecks.DEFAULT, supported: List<Metric> = Metric.entries): LauncherHeader {
             val now = Instant.ofEpochMilli(nowMs).atZone(zone)
             val today: LocalDate = now.toLocalDate()
             val byDay = com.heartline.shared.profile.DailyGoal.byDay(recent, zone)
             val doneToday = byDay[today].orEmpty()
-            val checks = goal.ifEmpty { TodayChecks.DEFAULT }.map { it to (it in doneToday) }
+            val checks = goal.ifEmpty { TodayChecks.DEFAULT }.filter { it in supported }.map { it to (it in doneToday) }
             return LauncherHeader(
                 part = DayPart.of(now.hour),
                 name = profile?.displayName?.takeIf { it.isNotBlank() },
@@ -163,11 +178,17 @@ class LauncherViewModel(
             )
         }
 
-        fun lastValue(meta: RecordMeta): String? = when (val s = meta.summary) {
+        fun needsReview(summary: RecordSummary): Boolean = when (summary) {
+            is RecordSummary.BloodPressure -> summary.wideEstimate() || summary.beyondCalibration || summary.safety != com.heartline.shared.bp.BpSafety.NONE
+            is RecordSummary.Spo2 -> summary.lowConfidence
+            else -> false
+        }
+
+        fun lastValue(meta: RecordMeta, fahrenheit: Boolean = false): String? = when (val s = meta.summary) {
             is RecordSummary.Ecg -> s.averageBpm?.let { "$it bpm" }
             is RecordSummary.BloodPressure -> "${s.systolic}/${s.diastolic}"
             is RecordSummary.Spo2 -> "${s.percent}%"
-            is RecordSummary.SkinTemperature -> "%.1f °C".format(s.skinCelsius)
+            is RecordSummary.SkinTemperature -> Temperature.format(s.skinCelsius.toDouble(), fahrenheit)
             is RecordSummary.BodyComposition -> "%.1f%%".format(s.bodyFatPercent)
             is RecordSummary.Stress -> "${s.score}/100"
             is RecordSummary.HeartRate -> "${s.bpm} bpm"
@@ -176,12 +197,12 @@ class LauncherViewModel(
         /** How the last reading turned out, for the row's dot (null: nothing to judge). */
         fun severity(meta: RecordMeta): Severity? = when (val s = meta.summary) {
             is RecordSummary.Ecg -> s.result?.severity
-            is RecordSummary.BloodPressure -> when (BpCategory.of(s.systolic, s.diastolic)) {
+            is RecordSummary.BloodPressure -> if (needsReview(s)) null else when (BpCategory.of(s.systolic, s.diastolic)) {
                 BpCategory.NORMAL -> Severity.NORMAL
                 BpCategory.ELEVATED, BpCategory.HIGH_STAGE_1 -> Severity.WARN
                 BpCategory.HIGH_STAGE_2, BpCategory.CRISIS -> Severity.ALERT
             }
-            is RecordSummary.Spo2 -> if (s.percent >= 95) Severity.NORMAL else if (s.percent >= 90) Severity.WARN else Severity.ALERT
+            is RecordSummary.Spo2 -> if (s.lowConfidence) null else if (s.percent >= 95) Severity.NORMAL else if (s.percent >= 90) Severity.WARN else Severity.ALERT
             is RecordSummary.Stress -> when (StressIndex.level(s.score)) {
                 StressLevel.LOW -> Severity.NORMAL
                 StressLevel.MEDIUM -> Severity.WARN

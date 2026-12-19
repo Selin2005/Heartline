@@ -60,6 +60,7 @@ class PhoneApplication : Application() {
                 DemoData.seedIfEmpty(get<RecordRepository>(), HeartRepository(get()))
             }
         }
+        scope.launch { get<com.heartline.phone.notify.AlertDispatcher>().resumePending() }
         get<PhoneStatusPublisher>().start(scope)
         get<WidgetUpdater>().start(scope)
         scope.launch { Reminders.sync(this@PhoneApplication, get<SettingsRepository>().current()) }

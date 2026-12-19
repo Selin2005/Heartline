@@ -45,8 +45,8 @@ phone build made with `-Pheartline.demoData=true` fills the app with sample data
 explored without a watch. Remove it with Settings → Delete all data.
 
 ## 3. Collect logs
-**From the app (everyone):** Settings → Help & diagnostics → **Export logs**. Pick a folder and
-the phone saves one file, `heartline-logs-….zip`. Attach it to your bug report. For problems that
+**From the app (everyone):** Settings → Help & diagnostics → **Export private diagnostics**. Pick a folder and
+the phone saves one file, `heartline-logs-….zip`. Keep the archive private. For problems that
 happened earlier, *Keep diagnostic logs* must be on (it is by default in beta versions).
 
 | In the zip | Contents |
@@ -125,8 +125,7 @@ The build workflow already checks the APKs themselves (`tools/ci/check-apks.py`)
 4. **Blood pressure:** one quick measurement gives a number on the watch and on the phone.
 5. **Updates:** Settings → Updates → *Check now* answers (up to date, or offers the newer build).
 
-Something fails? Export the logs (section 3) from the phone, which includes the watch's, and
-attach them to a bug report.
+Report reproduction steps and app versions only. Never post diagnostic archives publicly.
 
 ### Full checklist
 1. **Terms and onboarding:** the app asks you to accept the Terms of Use and Privacy Policy
@@ -244,7 +243,7 @@ attach them to a bug report.
 16. **Blood pressure sensors (algorithm 6).** Every session writes a raw log. Capture
     `adb logcat -v time -s Heartline/BP Heartline/BpRaw Heartline/Sensor` and export
     Phone → Blood pressure → Share → **BP raw sessions (zip)**, or use Settings → Help & diagnostics →
-    **Export logs**, which has every raw sensor value of every session plus the calibrations and cuff
+    **Export private diagnostics**, which has every raw sensor value of every session plus the calibrations and cuff
     checks (`bp/`).
     Then check each item below and report what you see, so the algorithm can be tuned on real data:
     - **IR and red PPG:** the `Heartline/Sensor` line `PPG channels:` lists GREEN, IR and RED, and

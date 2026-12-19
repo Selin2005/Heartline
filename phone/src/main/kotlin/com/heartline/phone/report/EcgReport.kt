@@ -35,6 +35,7 @@ data class EcgReportData(
     /** Recording details (usable/noise/HR range…) printed below the strips. */
     val recordingDetails: List<Pair<String, String>> = emptyList(),
     val noisySeconds: List<Int> = emptyList(),
+    val waveNote: String? = null,
 )
 
 /** Draws the report page on any Canvas (PDF page, or a bitmap for screenshots). */
@@ -59,11 +60,11 @@ class EcgReportPainter(private val regular: Typeface = Typeface.DEFAULT, private
         text.typeface = regular
         text.textSize = 9f
         text.color = Color.rgb(110, 110, 118)
-        canvas.drawText(data.recordedAt, left, y + 14f, text)
+        drawLines(canvas, data.recordedAt, left, y + 14f, mm(94.0).toFloat())
 
         // Result with a coloured dot.
         val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = data.resultColor }
-        y += 36f
+        y += 54f
         canvas.drawCircle(left + 4f, y - 4f, 4f, dot)
         text.typeface = bold
         text.textSize = 13f
@@ -80,11 +81,18 @@ class EcgReportPainter(private val regular: Typeface = Typeface.DEFAULT, private
             text.typeface = bold
             text.textSize = 11f
             text.color = Color.rgb(17, 17, 20)
-            canvas.drawText(value, x, mm(EcgStripLayout.MARGIN_MM).toFloat() + 27f, text)
+            val width = if (x >= mm(190.0)) EcgStripLayout.PAGE_WIDTH_PT - left - x else mm(39.0).toFloat()
+            drawLines(canvas, value, x, mm(EcgStripLayout.MARGIN_MM).toFloat() + 27f, width)
             x += mm(42.0).toFloat()
         }
 
-        val strips = EcgStripLayout.strips(data.samples.size, data.sampleRateHz)
+        data.waveNote?.let { note ->
+            text.textSize = 9f
+            text.typeface = bold
+            text.color = Color.rgb(125, 64, 0)
+            canvas.drawText(note, left, y + 23f, text)
+        }
+        val strips = if (data.sampleRateHz > 0) EcgStripLayout.strips(data.samples.size, data.sampleRateHz) else emptyList()
         strips.forEach { strip -> drawStrip(canvas, strip, data) }
 
         val bottom = EcgStripLayout.PAGE_HEIGHT_PT - mm(EcgStripLayout.MARGIN_MM).toFloat()
@@ -96,7 +104,7 @@ class EcgReportPainter(private val regular: Typeface = Typeface.DEFAULT, private
         text.typeface = regular
         text.textSize = 9f
         text.color = Color.rgb(17, 17, 20)
-        drawWrapped(canvas, data.explanation, left, belowStrips, EcgStripLayout.PAGE_WIDTH_PT - 2 * left)
+        drawLines(canvas, data.explanation, left, belowStrips, EcgStripLayout.PAGE_WIDTH_PT - 2 * left)
         text.textSize = 8f
         text.color = Color.rgb(110, 110, 118)
         drawWrapped(canvas, data.disclaimer, left, bottom - 14f, EcgStripLayout.PAGE_WIDTH_PT - 2 * left)
@@ -108,20 +116,35 @@ class EcgReportPainter(private val regular: Typeface = Typeface.DEFAULT, private
     private fun drawDetails(canvas: Canvas, rows: List<Pair<String, String>>, left: Float, top: Float): Float {
         val columns = 3
         val colWidth = (EcgStripLayout.PAGE_WIDTH_PT - 2 * left) / columns
-        val lineHeight = 11f
         val perColumn = (rows.size + columns - 1) / columns
-        rows.forEachIndexed { i, (label, value) ->
-            val x = left + (i / perColumn) * colWidth
-            val y = top + (i % perColumn) * lineHeight
-            text.typeface = regular
-            text.textSize = 7.5f
-            text.color = Color.rgb(110, 110, 118)
-            canvas.drawText(label, x, y, text)
-            text.typeface = bold
-            text.color = Color.rgb(17, 17, 20)
-            canvas.drawText(value, x + colWidth * 0.36f, y, text)
+        return rows.chunked(perColumn).mapIndexed { column, details ->
+            var y = top
+            val x = left + column * colWidth
+            details.forEach { (label, value) ->
+                text.typeface = regular
+                text.textSize = 7.5f
+                text.color = Color.rgb(80, 80, 88)
+                val labelBottom = drawLines(canvas, label, x, y, colWidth * 0.34f)
+                text.typeface = bold
+                text.color = Color.rgb(17, 17, 20)
+                val valueBottom = drawLines(canvas, value, x + colWidth * 0.36f, y, colWidth * 0.61f)
+                y = maxOf(labelBottom, valueBottom) + 1f
+            }
+            y
+        }.max()
+    }
+
+    private fun drawLines(canvas: Canvas, value: String, x: Float, y: Float, width: Float): Float {
+        var baseline = y
+        var rest = value
+        while (rest.isNotEmpty()) {
+            var end = text.breakText(rest, true, width, null).coerceIn(1, rest.length)
+            if (end < rest.length) rest.lastIndexOf(' ', end).takeIf { it > 0 }?.let { end = it }
+            canvas.drawText(rest.take(end), x, baseline, text)
+            rest = rest.drop(end).trimStart()
+            baseline += text.textSize + 2f
         }
-        return top + perColumn * lineHeight
+        return baseline
     }
 
     private fun drawStrip(canvas: Canvas, strip: EcgStripLayout.Strip, data: EcgReportData) {
@@ -208,7 +231,7 @@ class EcgPdfExporter(private val context: Context) {
             canvas.scale(scale, scale)
             painter().draw(canvas, data)
             val file = target(fileName)
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             return file
         } finally {
             bitmap.recycle()

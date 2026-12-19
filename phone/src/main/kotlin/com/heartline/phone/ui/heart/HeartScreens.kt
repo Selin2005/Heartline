@@ -4,6 +4,7 @@
 package com.heartline.phone.ui.heart
 
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -11,11 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.NorthEast
-import androidx.compose.material.icons.rounded.Thermostat
-import androidx.compose.material.icons.rounded.SelfImprovement
-import androidx.compose.material.icons.rounded.WaterDrop
-import androidx.compose.material.icons.rounded.SouthEast
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,11 +40,8 @@ import com.heartline.phone.ui.components.StatColumn
 import com.heartline.phone.ui.components.WeekBars
 import com.heartline.phone.ui.components.gutter
 import com.heartline.phone.ui.ecg.EmptyCard
-import com.heartline.phone.ui.model.AlertUi
 import com.heartline.phone.ui.model.HeartRateUi
 import com.heartline.phone.ui.theme.HeartlineTheme
-import com.heartline.shared.hr.AlertKind
-import com.heartline.shared.hr.HeartTrend
 import com.heartline.shared.hr.HrContext
 
 private val HrContext.label: Int get() = when (this) {
@@ -64,17 +57,33 @@ enum class HrPeriod(val label: Int) { DAY(R.string.period_day), WEEK(R.string.pe
 fun HeartRateScreen(
     state: HeartRateUi,
     onBack: (() -> Unit)? = null,
-    onOpenAlerts: () -> Unit = {},
     onMeasureOnWatch: (() -> Unit)? = null,
-    onShare: (() -> Unit)? = null,
+    onShare: ((Int, HrContext?) -> Unit)? = null,
+    onHistory: (() -> Unit)? = null,
     onOpenPostural: () -> Unit = {},
 ) {
+    var period by rememberSaveable { mutableStateOf(HrPeriod.DAY) }
+    var filter by rememberSaveable { mutableStateOf<HrContext?>(null) }
+    val activity = filter?.takeIf { period == HrPeriod.DAY && it in state.dayByActivity && state.dayByActivity.size > 1 }
+    val values = when (period) {
+        HrPeriod.DAY -> activity?.let { state.dayByActivity[it] } ?: state.day
+        HrPeriod.WEEK -> state.week
+        HrPeriod.MONTH -> state.month
+    }
     val colors = HeartlineTheme.colors
     ReachabilityScaffold(
         title = stringResource(R.string.metric_hr),
         subtitle = state.latestTime?.let { stringResource(R.string.hr_last_measured, it) },
         onBack = onBack,
-        actions = { if (onShare != null && state.latestBpm != null) ShareAction(onShare) },
+        actions = {
+            if (onShare != null && values.isNotEmpty()) {
+                ShareAction { onShare(when (period) {
+                    HrPeriod.DAY -> 1
+                    HrPeriod.WEEK -> 7
+                    HrPeriod.MONTH -> 30
+                }, activity) }
+            }
+        },
     ) {
         // Only once rises after getting up made a pattern: first on the screen, so it isn't missed.
         state.postural?.let { banner -> item(key = "postural") { PosturalBanner(banner, onOpenPostural) } }
@@ -95,41 +104,39 @@ fun HeartRateScreen(
                 }
             }
         }
-        if (state.latestBpm == null && state.lastCheck == null) {
+        if (state.month.isEmpty() && state.latestBpm == null && state.lastCheck == null) {
             item { EmptyCard(stringResource(R.string.hr_empty_title), stringResource(R.string.hr_empty_body)) }
-        } else if (state.latestBpm == null) {
+        } else if (state.month.isEmpty() && state.latestBpm == null) {
             Unit
         } else {
             item {
                 RoundedCard(Modifier.gutter()) {
-                    CardTitle(stringResource(R.string.hr_today))
+                    CardTitle(stringResource(if (state.day.isEmpty()) R.string.dash_not_today else R.string.hr_today))
                     Spacer(Modifier.height(8.dp))
-                    MetricValue("${state.latestBpm}", stringResource(R.string.unit_bpm), large = true)
+                    state.latestBpm?.let { MetricValue("$it", stringResource(R.string.unit_bpm), large = true) }
                     Spacer(Modifier.height(12.dp))
-                    var period by rememberSaveable { mutableStateOf(HrPeriod.DAY) }
-                    var filter by rememberSaveable { mutableStateOf<HrContext?>(null) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         HrPeriod.entries.forEach { p -> Chip(stringResource(p.label), period == p) { period = p } }
                     }
                     if (period == HrPeriod.DAY && state.dayByActivity.size > 1) {
                         Spacer(Modifier.height(8.dp))
                         // Today's chart for one kind of minute: resting, asleep, moving or exercise.
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Chip(stringResource(R.string.hr_filter_all), filter == null) { filter = null }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Chip(stringResource(R.string.hr_filter_all), activity == null) { filter = null }
                             HrContext.entries.filter { it in state.dayByActivity }.forEach { c ->
-                                Chip(stringResource(c.label), filter == c) { filter = c }
+                                Chip(stringResource(c.label), activity == c) { filter = c }
                             }
                         }
                     }
                     Spacer(Modifier.height(12.dp))
                     when (period) {
                         HrPeriod.DAY -> RangeBarChart(
-                            filter?.let { state.dayByActivity[it] } ?: state.day,
+                            values,
                             slots = 48,
                             color = colors.heartRate,
                             xLabels = listOf("00", "06", "12", "18", "24"),
                             label = { i -> "%02d:%02d–%02d:%02d".format(i * 30 / 60, i * 30 % 60, (i + 1) * 30 / 60 % 24, (i + 1) * 30 % 60) },
-                            resting = state.restingBpm,
+                            resting = state.restingBpm.takeIf { period == HrPeriod.DAY && activity == null },
                             contentDescription = stringResource(R.string.a11y_hr_chart, state.minBpm ?: 0, state.maxBpm ?: 0),
                         )
                         HrPeriod.WEEK -> RangeBarChart(
@@ -138,7 +145,7 @@ fun HeartRateScreen(
                             color = colors.heartRate,
                             xLabels = state.weekLabels,
                             label = { i -> state.weekDates.getOrElse(i) { "" } },
-                            resting = state.restingBpm,
+                            resting = state.restingBpm.takeIf { period == HrPeriod.DAY && activity == null },
                         )
                         HrPeriod.MONTH -> RangeBarChart(
                             state.month,
@@ -146,14 +153,16 @@ fun HeartRateScreen(
                             color = colors.heartRate,
                             xLabels = state.monthDates.filterIndexed { i, _ -> i % 7 == 0 }.map { it.substringAfter(' ') },
                             label = { i -> state.monthDates.getOrElse(i) { "" } },
-                            resting = state.restingBpm,
+                            resting = state.restingBpm.takeIf { period == HrPeriod.DAY && activity == null },
                         )
                     }
                     Spacer(Modifier.height(16.dp))
                     Row {
-                        StatColumn(stringResource(R.string.hr_resting), state.restingBpm?.let { "$it" } ?: "–", Modifier.weight(1f))
-                        StatColumn(stringResource(R.string.hr_min), state.minBpm?.let { "$it" } ?: "–", Modifier.weight(1f))
-                        StatColumn(stringResource(R.string.hr_max), state.maxBpm?.let { "$it" } ?: "–", Modifier.weight(1f))
+                        if (period == HrPeriod.DAY && activity == null) {
+                            StatColumn(stringResource(R.string.hr_resting), state.restingBpm?.let { "$it" } ?: "–", Modifier.weight(1f))
+                        }
+                        StatColumn(stringResource(R.string.hr_min), values.minOfOrNull { it.min }?.let { "$it" } ?: "–", Modifier.weight(1f))
+                        StatColumn(stringResource(R.string.hr_max), values.maxOfOrNull { it.max }?.let { "$it" } ?: "–", Modifier.weight(1f))
                     }
                 }
             }
@@ -262,110 +271,8 @@ fun HeartRateScreen(
                 }
             }
         }
-        item { SectionHeader(stringResource(R.string.alerts_title)) }
-        item {
-            RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
-                CardRow(
-                    stringResource(R.string.alerts_history),
-                    subtitle = if (state.unreadAlerts > 0) {
-                        stringResource(R.string.alerts_unread, state.unreadAlerts)
-                    } else {
-                        stringResource(R.string.alerts_none_new)
-                    },
-                    leading = { IconBadge(Icons.Rounded.MonitorHeart, colors.ecg) },
-                    trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.onSurfaceVariant) },
-                    onClick = onOpenAlerts,
-                )
-            }
+        onHistory?.let { open ->
+            item { TonalPillButton(stringResource(R.string.action_view_all), open, Modifier.gutter()) }
         }
     }
 }
-
-@Composable
-fun AlertsScreen(alerts: List<AlertUi>, onBack: (() -> Unit)? = null, onOpenPostural: () -> Unit = {}) {
-    val colors = HeartlineTheme.colors
-    ReachabilityScaffold(title = stringResource(R.string.alerts_history), onBack = onBack) {
-        if (alerts.isEmpty()) {
-            item { EmptyCard(stringResource(R.string.alerts_empty_title), stringResource(R.string.alerts_empty_body)) }
-            return@ReachabilityScaffold
-        }
-        item {
-            RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
-                alerts.forEachIndexed { i, alert ->
-                    val vital = alert.vital
-                    val (title, icon, tint) = if (vital != null) {
-                        Triple(
-                            com.heartline.phone.notify.PhoneNotifier.alertTitle(com.heartline.shared.hr.HealthAlert(alert.id, alert.kind, 0, alert.bpm, vital = vital)),
-                            when (vital) {
-                                com.heartline.shared.hr.VitalAlert.SPO2_LOW, com.heartline.shared.hr.VitalAlert.SPO2_NIGHTS -> Icons.Rounded.WaterDrop
-                                com.heartline.shared.hr.VitalAlert.STRESS -> Icons.Rounded.SelfImprovement
-                                else -> Icons.Rounded.Thermostat
-                            },
-                            colors.statusWarn,
-                        )
-                    } else if (alert.trend != null) {
-                        Triple(
-                            com.heartline.phone.notify.PhoneNotifier.alertTitle(com.heartline.shared.hr.HealthAlert(alert.id, alert.kind, 0, alert.bpm, trend = alert.trend)),
-                            Icons.Rounded.NorthEast,
-                            colors.statusWarn,
-                        )
-                    } else when (alert.kind) {
-                        AlertKind.IRREGULAR_RHYTHM -> Triple(R.string.alert_irn_title, Icons.Rounded.MonitorHeart, colors.statusAlert)
-                        AlertKind.HIGH_HEART_RATE -> Triple(R.string.alert_high_title, Icons.Rounded.NorthEast, colors.statusWarn)
-                        AlertKind.LOW_HEART_RATE -> Triple(R.string.alert_low_title, Icons.Rounded.SouthEast, colors.statusWarn)
-                    }
-                    val detail = when {
-                        vital != null -> alert.value?.let { v ->
-                            when (vital) {
-                                com.heartline.shared.hr.VitalAlert.SPO2_LOW, com.heartline.shared.hr.VitalAlert.SPO2_NIGHTS -> "${v.toInt()} %"
-                                com.heartline.shared.hr.VitalAlert.STRESS -> stringResource(R.string.alert_stress_score, v.toInt())
-                                else -> "%+.1f °C".format(v)
-                            }
-                        } ?: ""
-                        alert.trend == HeartTrend.POSTURAL_RISE -> listOfNotNull(
-                            alert.value?.let { stringResource(R.string.postural_rise_value, it.toInt()) },
-                            alert.normal?.let { rest -> alert.bpm?.let { stringResource(R.string.postural_rest_to_peak, rest, it) } },
-                        ).joinToString(" · ")
-                        alert.kind == AlertKind.IRREGULAR_RHYTHM -> listOfNotNull(
-                            stringResource(R.string.alert_irn_detail, alert.windows),
-                            when (alert.ecgRegular) {
-                                true -> stringResource(R.string.alert_ecg_regular)
-                                false -> stringResource(R.string.alert_ecg_other)
-                                null -> null
-                            },
-                        ).joinToString(" · ")
-                        else -> listOfNotNull(
-                            alert.bpm?.let { stringResource(R.string.ecg_bpm_value, it) },
-                            alert.normal?.let { stringResource(R.string.alert_usual, it) },
-                            alert.threshold?.let {
-                                stringResource(
-                                    if (alert.kind == AlertKind.HIGH_HEART_RATE) R.string.alert_limit_above else R.string.alert_limit_below,
-                                    it,
-                                )
-                            },
-                            alert.context?.let { stringResource(it.label) },
-                        ).joinToString(" · ")
-                    }
-                    val origin = alert.otherWatchVersion?.let { " · " + stringResource(R.string.alert_other_watch_version, it) }.orEmpty()
-                    CardRow(
-                        stringResource(title),
-                        subtitle = "${alert.date} · ${alert.time}${if (detail.isNotEmpty()) " · $detail" else ""}$origin",
-                        leading = { IconBadge(icon, tint) },
-                        showDivider = i < alerts.lastIndex,
-                        // The rises after getting up have their own report.
-                        onClick = if (alert.trend == HeartTrend.POSTURAL_RISE) onOpenPostural else null,
-                    )
-                }
-            }
-        }
-        item {
-            Text(
-                stringResource(R.string.alerts_footer),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 28.dp),
-            )
-        }
-    }
-}
-

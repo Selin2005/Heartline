@@ -100,7 +100,13 @@ data class HealthAlert(
      */
     val vital: VitalAlert? = null,
     /** The value behind a vital notice: SpO2 in %, or the temperature change in °C. */
-    val value: Float? = null
+    val value: Float? = null,
+    /** Set for a phone-confirmed cuff follow-up. Keeps the v1 kind as a compatibility field. */
+    val bpRecordId: String? = null,
+    val bpSystolic: Int? = null,
+    val bpDiastolic: Int? = null,
+    /** Whether Wear OS accepted this event's notification. Older senders leave it unknown. */
+    val watchPosted: Boolean? = null
 )
 
 /**
@@ -184,7 +190,7 @@ enum class HeartTrend {
 
     /**
      * Large heart-rate rises after getting up, on several days (com.heartline.shared.pots). Found
-     * on the phone only, from its stored minutes, so no watch ever receives it.
+     * on the phone from its stored minutes. The phone can request display on the watch.
      */
     POSTURAL_RISE
 }

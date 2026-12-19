@@ -52,6 +52,7 @@ import com.heartline.wear.remote.RemoteMeasureReporter
 fun QuickFlow(
     metric: Metric,
     onExit: () -> Unit,
+    onBreathe: (() -> Unit)? = null,
     remote: RemoteMeasureReporter? = null,
     vm: QuickMeasureViewModel = koinViewModel(key = remote?.link?.sessionId ?: metric.name) { parametersOf(metric) },
 ) {
@@ -115,10 +116,14 @@ fun QuickFlow(
                 )
                 is QuickState.Done -> {
                     remote.finish(MeasureOutcome.OK, recordId = s.recordId, summary = s.summary)
-                    // The phone has the result too: leave the watch screen by itself after a while.
-                    kotlinx.coroutines.delay(REMOTE_RESULT_MS)
-                    vm.reset()
-                    onExit()
+                    // The user needs time to read a warning, retry or start breathing.
+                    if (!s.summary.requiresAttention()) {
+                        kotlinx.coroutines.delay(REMOTE_RESULT_MS)
+                        if (vm.state.value === s) {
+                            vm.reset()
+                            onExit()
+                        }
+                    }
                 }
                 is QuickState.Failed -> remote.finish(MeasureOutcome.FAILED, RemoteMeasureReporter.problem(s.problem, s.hint))
             } }
@@ -132,7 +137,9 @@ fun QuickFlow(
     val prefs by koinInject<WatchSettingsStore>().settings.collectAsStateWithLifecycle()
     val vibrate = rememberBuzz(prefs.haptics)
     LaunchedEffect(state is QuickState.Measuring) { if (state is QuickState.Measuring) vibrate(Buzz.STARTED) }
-    LaunchedEffect(state is QuickState.Done) { if (state is QuickState.Done) vibrate(Buzz.DONE) }
+    LaunchedEffect(state is QuickState.Done) {
+        (state as? QuickState.Done)?.let { vibrate(if (it.summary.requiresAttention()) Buzz.ATTENTION else Buzz.DONE) }
+    }
     val done = {
         vm.reset()
         onExit()
@@ -151,11 +158,11 @@ fun QuickFlow(
                 val previous = (s.previous as? RecordSummary.BodyComposition)?.let { BodyComposition.report(it, sex, age, s.profile?.weightKg, s.profile?.heightCm) }
                 BodyResultScreen(report, previous, onDone = done)
             } else {
-                QuickResultScreen(metric, s.summary, onDone = done)
+                QuickResultScreen(metric, s.summary, onDone = done, onRetry = ::start, onBreathe = onBreathe)
             }
         }
         is QuickState.Failed -> when (val problem = s.problem) {
-            null -> QuickFailedScreen(metric, s.hint ?: QuickHint.LOW_SIGNAL, onRetry = { vm.reset() })
+            null -> QuickFailedScreen(metric, s.hint ?: QuickHint.LOW_SIGNAL, onRetry = ::start)
             else -> SensorErrorScreen(problem, onAction = { vm.reset() })
         }
     }
@@ -163,3 +170,9 @@ fun QuickFlow(
 
 /** How long a result the phone asked for stays on the watch before the screen closes by itself. */
 internal const val REMOTE_RESULT_MS = 8_000L
+
+internal fun RecordSummary.requiresAttention(): Boolean = when (this) {
+    is RecordSummary.Spo2 -> lowConfidence || percent < 95
+    is RecordSummary.Stress -> com.heartline.shared.profile.StressIndex.level(score) == com.heartline.shared.profile.StressLevel.HIGH
+    else -> false
+}

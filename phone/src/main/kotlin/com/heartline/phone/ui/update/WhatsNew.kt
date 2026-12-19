@@ -17,7 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
+import com.heartline.phone.ui.legal.rememberOpenLink
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.heartline.phone.R
@@ -31,7 +31,7 @@ import org.koin.compose.koinInject
 
 /** After an update, shows that version's notes from the bundled CHANGELOG.md once. */
 @Composable
-fun WhatsNewAfterUpdate(versionName: String, onAllNotes: () -> Unit) {
+fun WhatsNewAfterUpdate(versionName: String, onAllNotes: () -> Unit, onChecked: () -> Unit = {}) {
     val context = LocalContext.current
     val updates: UpdateRepository = koinInject()
     var entry by remember { mutableStateOf<ChangelogEntry?>(null) }
@@ -39,13 +39,28 @@ fun WhatsNewAfterUpdate(versionName: String, onAllNotes: () -> Unit) {
         if (updates.claimVersionChange() != null) {
             entry = Changelog.entryFor(BundledDoc.CHANGELOG.read(context), versionName)?.takeIf { it.notes.isNotBlank() }
         }
+        if (entry == null) onChecked()
     }
-    entry?.let { WhatsNewDialog(versionName, it, onDismiss = { entry = null }, onAllNotes = { entry = null; onAllNotes() }) }
+    fun close() {
+        entry = null
+        onChecked()
+    }
+    entry?.let {
+        WhatsNewDialog(
+            versionName,
+            it,
+            onDismiss = ::close,
+            onAllNotes = {
+                close()
+                onAllNotes()
+            },
+        )
+    }
 }
 
 @Composable
 fun WhatsNewDialog(versionName: String, entry: ChangelogEntry, onDismiss: () -> Unit = {}, onAllNotes: () -> Unit = {}) {
-    val uri = LocalUriHandler.current
+    val open = rememberOpenLink()
     val blocks = remember(entry) { Markdown.parse(entry.notes) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -56,7 +71,7 @@ fun WhatsNewDialog(versionName: String, entry: ChangelogEntry, onDismiss: () -> 
                 Modifier
                     .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
-                onLink = { runCatching { uri.openUri(Markdown.resolve(it, "")) } },
+                onLink = { open(Markdown.resolve(it, "")) },
             )
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_done)) } },

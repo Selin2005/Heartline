@@ -87,13 +87,14 @@ object WidgetSnapshots {
         nowMs: Long,
         zone: ZoneId = ZoneId.systemDefault(),
         background: com.heartline.phone.data.BackgroundLatest = com.heartline.phone.data.BackgroundLatest(),
+        fahrenheit: Boolean = false,
     ): WidgetSnapshot {
         fun at(ms: Long) = "${formatter.date(ms)} ${formatter.time(ms)}"
         fun reading(kind: RecordKind) = records[kind].orEmpty().let { list ->
             // The watch's background reading wins when it is newer than the last measurement.
-            BackgroundReadings.tile(kind.metric, background, list.firstOrNull()?.entity?.startedAtMs ?: 0, formatter)
+            BackgroundReadings.tile(kind.metric, background, list.firstOrNull()?.entity?.startedAtMs ?: 0, formatter, fahrenheit)
                 ?.let { WidgetSnapshot.Reading(it.value, it.unit, it.caption) }
-                ?: MetricFormat.readings(list.take(8), formatter).firstOrNull()?.let { WidgetSnapshot.Reading(it.value, it.unit, "${it.date} ${it.time}") }
+                ?: MetricFormat.readings(list.take(8), formatter, fahrenheit).firstOrNull()?.let { WidgetSnapshot.Reading(it.value, it.unit, "${it.date} ${it.time}") }
         }
         val latestMinute = todaysMinutes.maxByOrNull { it.minuteStartMs }
         val heartRate = latestMinute?.let { latest ->
@@ -189,6 +190,7 @@ class WidgetDataSource(
             nowMs,
             zone(),
             heart.backgroundLatest.first(),
+            fahrenheit = settings?.current()?.temperatureFahrenheit == true,
         ).copy(name = widgetName())
     }
 

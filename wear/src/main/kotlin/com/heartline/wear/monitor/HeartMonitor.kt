@@ -37,9 +37,8 @@ interface MonitorOutput {
 
     suspend fun enqueueBatch(batch: HrBatch)
 
-    suspend fun enqueueAlert(alert: HealthAlert)
-
-    fun notify(alert: HealthAlert)
+    /** Post first, then include the outcome in the durable outbox message. */
+    suspend fun deliver(alert: HealthAlert)
 
     /** Latest completed minute, for complications/tiles. */
     fun latestMinute(bpm: Int) {}
@@ -205,6 +204,15 @@ class HeartMonitor(
     }
 
     /** Drops a partly collected rhythm window (e.g. when a short background window ends). */
+    fun clearHistory() {
+        resetWindow()
+        open.clear()
+        unsent.clear()
+        lastWindowStart = Long.MIN_VALUE / 2
+        state = null
+        limits = null
+    }
+
     fun resetWindow() {
         window.clear()
         lastWindowIrregular = null
@@ -224,8 +232,7 @@ class HeartMonitor(
     }
 
     private suspend fun emit(alert: HealthAlert) {
-        output.enqueueAlert(alert)
-        output.notify(alert)
+        output.deliver(alert)
     }
 
     private companion object {

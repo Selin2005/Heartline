@@ -76,7 +76,7 @@ fun PosturalBanner(state: PosturalBannerUi, onOpen: () -> Unit) {
             subtitle = if (pattern) {
                 stringResource(R.string.postural_banner_text, state.days, state.restBpm ?: 0, state.peakBpm ?: 0)
             } else {
-                stringResource(R.string.postural_banner_easing_text)
+                stringResource(R.string.review_rise_easing)
             },
             leading = { IconBadge(if (pattern) Icons.Rounded.NorthEast else Icons.Rounded.SouthEast, if (pattern) colors.statusWarn else colors.heartRate) },
             trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.onSurfaceVariant) },
@@ -102,10 +102,10 @@ fun PosturalReportScreen(
     ReachabilityScaffold(
         title = stringResource(R.string.postural_report_title),
         onBack = onBack,
-        actions = { if (onShare != null && state.rises.isNotEmpty()) ShareAction(onShare) },
+        actions = { if (onShare != null && state.available) ShareAction(onShare) },
         listState = listState,
     ) {
-        if (state.rises.isEmpty()) {
+        if (!state.available) {
             item { EmptyCard(stringResource(R.string.postural_empty_title), stringResource(R.string.postural_empty_body)) }
             item { HowMeasuredCard() }
             return@ReachabilityScaffold
@@ -135,17 +135,18 @@ fun PosturalReportScreen(
                 Text(stringResource(R.string.postural_urgent), style = MaterialTheme.typography.bodySmall, color = colors.statusAlert)
                 if (onShare != null) {
                     Spacer(Modifier.height(16.dp))
-                    TonalPillButton(stringResource(R.string.postural_share), onClick = onShare, color = colors.heartRate)
+                    TonalPillButton(stringResource(R.string.share_title), onClick = onShare, color = colors.heartRate)
                 }
             }
         }
-        item { SectionHeader(stringResource(R.string.postural_rises_title)) }
-        item(key = "rises") {
+        if (state.rises.isNotEmpty()) item { SectionHeader(stringResource(R.string.review_rise_list)) }
+        if (state.rises.isNotEmpty()) item(key = "rises") {
             RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
                 state.rises.forEachIndexed { i, rise ->
                     CardRow(
                         "${rise.date} · ${rise.time}",
                         subtitle = riseLine(rise),
+                        subtitleMaxLines = Int.MAX_VALUE,
                         leading = { IconBadge(Icons.Rounded.NorthEast, colors.statusWarn) },
                         trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.onSurfaceVariant) },
                         showDivider = i < state.rises.lastIndex,
@@ -172,8 +173,10 @@ private fun SummaryCard(state: PosturalReportUi) {
     val colors = HeartlineTheme.colors
     RoundedCard(Modifier.gutter()) {
         val pattern = state.status == PosturalStatus.PATTERN
+        CardTitle(stringResource(R.string.review_rise_period))
+        Spacer(Modifier.height(8.dp))
         Text(
-            stringResource(if (pattern) R.string.postural_status_pattern else R.string.postural_status_easing),
+            stringResource(state.statusText),
             style = MaterialTheme.typography.labelLarge,
             color = if (pattern) colors.statusWarn else colors.heartRate,
         )

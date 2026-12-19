@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [RecordEntity::class, HrMinuteEntity::class, AlertEntity::class, Spo2SampleEntity::class, TempSampleEntity::class, StressSampleEntity::class, BpCalibrationEntity::class, BpValidationEntity::class, Spo2AttemptEntity::class, StandProbeEntity::class, RiseSymptomsEntity::class],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class HeartlineDatabase : RoomDatabase() {
@@ -145,9 +145,19 @@ abstract class HeartlineDatabase : RoomDatabase() {
             }
         }
 
+        /** Delivery receipts and links to the originating pressure record. */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alerts ADD COLUMN bpRecordId TEXT")
+                for (column in listOf("bpSystolic", "bpDiastolic", "watchPosted", "phonePosted", "pendingSinceMs")) {
+                    db.execSQL("ALTER TABLE alerts ADD COLUMN $column INTEGER")
+                }
+            }
+        }
+
         fun create(context: Context): HeartlineDatabase =
             Room.databaseBuilder(context, HeartlineDatabase::class.java, "heartline.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
                 .build()
 
         fun inMemory(context: Context): HeartlineDatabase =

@@ -3,6 +3,7 @@
 
 package com.heartline.phone.ui.onboarding
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -23,7 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import com.heartline.shared.hr.Answer
 import com.heartline.shared.hr.HealthContext
 import com.heartline.shared.hr.MonitorSettings
 import com.heartline.shared.model.Metric
+import com.heartline.shared.sync.Protocol
 
 /**
  * The monitoring setup (first run and once after an update): the wearer chooses health monitoring
@@ -84,6 +86,19 @@ object MonitoringSetup {
     fun withHealth(draft: MonitorSettings, health: HealthContext): MonitorSettings =
         draft.copy(health = health, spo2EveryMinutes = if (health.lung && !draft.health.lung) 30 else draft.spo2EveryMinutes)
 
+    /** Preserve existing preferences and the recommendation from the required health answers. */
+    fun skipOptional(initial: MonitorSettings, draft: MonitorSettings): MonitorSettings = draft.copy(
+        alertSensitivity = initial.alertSensitivity,
+        health = draft.health.copy(enduranceTraining = initial.health.enduranceTraining, pregnant = initial.health.pregnant),
+        stressNotifications = initial.stressNotifications,
+        spo2InSleep = initial.spo2InSleep,
+        spo2EveryMinutes = if (draft.health.lung && !initial.health.lung) 30 else initial.spo2EveryMinutes,
+        sleepStartMinute = initial.sleepStartMinute,
+        sleepEndMinute = initial.sleepEndMinute,
+        quietStartMinute = initial.quietStartMinute,
+        quietEndMinute = initial.quietEndMinute,
+    )
+
     /** What the answers changed, as string resources for the summary. */
     fun adjustments(s: MonitorSettings): List<Int> = buildList {
         val h = s.health
@@ -100,6 +115,11 @@ object MonitoringSetup {
 
 private enum class Step { MONITORING, PARTS, HEALTH, OPTIONAL, SUMMARY }
 
+private val monitorSettingsSaver = Saver<MonitorSettings, String>(
+    save = { Protocol.json.encodeToString(MonitorSettings.serializer(), it) },
+    restore = { Protocol.json.decodeFromString(MonitorSettings.serializer(), it) },
+)
+
 /**
  * The setup pages. [initial]: the current settings (an update or a later edit keeps them as the
  * starting point). [onFinish] gets the new settings. [startStep] is for screenshots.
@@ -113,21 +133,31 @@ fun MonitoringSetupFlow(
 ) {
     var step by rememberSaveable { mutableIntStateOf(startStep) }
     // Unanswered until chosen: monitoring on or not is required, even on an update.
-    var monitoring by remember { mutableStateOf(if (startStep > 0 || initial.health.answered) initial.heartMonitoring else null) }
-    var draft by remember { mutableStateOf(initial) }
+    var monitoring by rememberSaveable { mutableStateOf(if (startStep > 0 || initial.health.answered) initial.heartMonitoring else null) }
+    var draft by rememberSaveable(stateSaver = monitorSettingsSaver) { mutableStateOf(initial) }
     val back: (() -> Unit)? = if (step > 0) {
         { step = if (Step.entries[step] == Step.SUMMARY && monitoring == false) Step.MONITORING.ordinal else step - 1 }
     } else {
         onBack
     }
+    BackHandler(enabled = step > 0) { back?.invoke() }
     when (Step.entries[step]) {
         Step.MONITORING -> MonitoringPage(monitoring, back) { on ->
             monitoring = on
             step = if (on) Step.PARTS.ordinal else Step.SUMMARY.ordinal
         }
         Step.PARTS -> PartsPage(draft, back, { draft = it }) { step = Step.HEALTH.ordinal }
-        Step.HEALTH -> HealthPage(draft.health, back, { draft = MonitoringSetup.withHealth(draft, it) }) { step = Step.OPTIONAL.ordinal }
-        Step.OPTIONAL -> OptionalPage(draft, back, { draft = it }) { step = Step.SUMMARY.ordinal }
+        Step.HEALTH -> HealthPage(draft.health, back, { draft = MonitoringSetup.withHealth(draft, it) }) {
+            step = Step.OPTIONAL.ordinal
+        }
+        Step.OPTIONAL -> OptionalPage(
+            draft, back, { draft = it },
+            onNext = { step = Step.SUMMARY.ordinal },
+            onSkip = {
+                draft = MonitoringSetup.skipOptional(initial, draft)
+                step = Step.SUMMARY.ordinal
+            },
+        )
         Step.SUMMARY -> {
             val result = MonitoringSetup.apply(initial, monitoring == true, draft)
             SummaryPage(result, back) { onFinish(result) }
@@ -243,7 +273,13 @@ private fun HealthPage(health: HealthContext, onBack: (() -> Unit)?, onHealth: (
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OptionalPage(draft: MonitorSettings, onBack: (() -> Unit)?, onDraft: (MonitorSettings) -> Unit, onNext: () -> Unit) {
+private fun OptionalPage(
+    draft: MonitorSettings,
+    onBack: (() -> Unit)?,
+    onDraft: (MonitorSettings) -> Unit,
+    onNext: () -> Unit,
+    onSkip: () -> Unit,
+) {
     val colors = HeartlineTheme.colors
     @Composable
     fun Switch(title: Int, subtitle: Int, checked: Boolean, divider: Boolean = true, onChange: (Boolean) -> Unit) = CardRow(
@@ -293,7 +329,7 @@ private fun OptionalPage(draft: MonitorSettings, onBack: (() -> Unit)?, onDraft:
         item {
             Column(Modifier.gutter(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PillButton(stringResource(R.string.action_continue), onClick = onNext)
-                LinkButton(stringResource(R.string.setup_skip), onClick = onNext)
+                LinkButton(stringResource(R.string.setup_skip), onClick = onSkip)
             }
         }
     }

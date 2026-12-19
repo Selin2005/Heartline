@@ -85,11 +85,12 @@ val APP_SCOPE = named("appScope")
 val wearModule = module {
     single(APP_SCOPE) { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
     single { WatchDatabase.create(androidContext()) }
+    single { com.heartline.wear.data.WatchErasure(androidContext(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { get<WatchDatabase>().records() }
     single { get<WatchDatabase>().messages() }
     single { WatchRecordStore(get(), androidContext().filesDir, get()) }
     single { WatchSettingsStore(androidContext()) }
-    single { WatchNotifier(androidContext()) }
+    single { WatchNotifier(androidContext()) { get<WatchSettingsStore>().settings.value } }
     single { WatchMonitorOutput(get(), get(), get(), get()) } bind com.heartline.wear.monitor.MonitorOutput::class
     single {
         val store = get<WatchSettingsStore>()
@@ -104,6 +105,9 @@ val wearModule = module {
         WatchSyncEngine(
             get(),
             get<WatchRecordStore>(),
+            onErase = { get<com.heartline.wear.data.WatchErasure>().apply(it) },
+            onAlertPost = { get<WatchNotifier>().alert(it.alert, it.expiresAtMs) },
+            onAlertCancel = { get<WatchNotifier>().dismiss(it) },
             onRemoteDelete = { get<WatchRecordStore>().delete(it) },
             onSettings = { settings ->
                 if (get<WatchSettingsStore>().offer(settings)) BackgroundMonitoring.sync(androidContext(), settings)
@@ -188,7 +192,7 @@ val wearModule = module {
                     sensorServiceVersion = (get<SensorGateway>().state.value as? GatewayState.Connected)?.serviceVersion,
                     deviceName = Build.MODEL,
                     settings = get<WatchSettingsStore>().settings.value,
-                    features = listOf(com.heartline.shared.sync.Features.REMOTE_MEASURE),
+                    features = listOf(com.heartline.shared.sync.Features.WATCH_ALERTS, com.heartline.shared.sync.Features.REMOTE_MEASURE),
                 )
             },
             log = { HLog.i("Heartline/Link", it) },

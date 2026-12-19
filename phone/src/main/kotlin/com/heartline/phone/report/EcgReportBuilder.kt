@@ -27,18 +27,19 @@ class EcgReportBuilder(private val context: Context, private val exporter: EcgPd
                 Severity.ALERT -> Palette.Light.STATUS_ALERT
                 Severity.NEUTRAL -> Palette.Light.ON_SURFACE_VARIANT
             }.toInt(),
-            recordedAt = listOfNotNull(patient(profile, name), "${record.date} · ${record.time}").joinToString(" · "),
+            recordedAt = listOfNotNull(patient(profile, name), record.reportTime).joinToString(" · "),
             details = listOf(
-                context.getString(R.string.ecg_avg_hr) to (record.averageBpm?.let { context.getString(R.string.ecg_bpm_value, it) } ?: "–"),
+                context.getString(R.string.ecg_avg_hr) to (record.summaryBpm?.let { context.getString(R.string.ecg_bpm_value, it) } ?: "–"),
                 context.getString(R.string.ecg_duration) to "${record.durationSec} ${context.getString(R.string.unit_seconds)}",
                 context.getString(R.string.ecg_symptoms) to symptoms,
             ),
             explanation = context.getString(record.result.explanation),
             disclaimer = context.getString(R.string.not_a_diagnosis),
             footer = context.getString(R.string.report_footer, record.sampleRateHz),
-            samples = record.samples ?: FloatArray(0),
+            samples = record.samples?.takeIf { record.sampleRateHz > 0 } ?: FloatArray(0),
+            waveNote = record.waveNote?.let { context.getString(it) },
             sampleRateHz = record.sampleRateHz,
-            recordingDetails = record.metrics?.let { EcgDetailRows.rows(context.resources, it) }.orEmpty(),
+            recordingDetails = record.displayMetrics?.let { EcgDetailRows.rows(context.resources, it) }.orEmpty(),
             noisySeconds = record.metrics?.noisySeconds.orEmpty(),
         )
     }

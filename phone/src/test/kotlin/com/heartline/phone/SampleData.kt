@@ -38,7 +38,13 @@ object SampleData {
         bpm: Int,
         symptoms: List<Symptom> = emptyList(),
         samples: FloatArray? = null,
-    ) = EcgRecordUi(id, month, date, time, result, bpm, symptoms, 30, SyntheticEcg.SAMPLE_RATE_HZ, samples, samples?.let { metrics(it) })
+    ) = EcgRecordUi(id, month, date, time, result, bpm, symptoms, 30, SyntheticEcg.SAMPLE_RATE_HZ, samples, samples?.let { metrics(it) },
+        startedAtMs = when (id) {
+            "e1" -> java.time.Instant.parse("2026-09-24T09:41:05Z").toEpochMilli()
+            "e2" -> java.time.Instant.parse("2026-09-21T22:15:05Z").toEpochMilli()
+            else -> null
+        },
+    )
 
     /** Real analysis of the sample waveform, with a fixed recording time (24 Sep 2026, 09:41:05 UTC). */
     private fun metrics(samples: FloatArray) = com.heartline.shared.ecg.EcgAnalyzer.analyze(
@@ -96,7 +102,6 @@ object SampleData {
             hrvTodayMs = 34,
             hrvWeek = listOf(31f, 36f, 29f, null, 40f, 33f, 34f),
             weekLabels = listOf("T", "F", "S", "S", "M", "T", "W"),
-            unreadAlerts = 1,
             sleepAvgBpm = 53,
             sleepMinBpm = 47,
             exerciseMinutes = 42,

@@ -49,7 +49,20 @@ data class AlertEntity(
     val value: Float? = null,
     /** The watch app version that sent it (v9): another version than the phone's runs other algorithms. */
     val watchVersion: String? = null,
-)
+    val bpRecordId: String? = null,
+    val bpSystolic: Int? = null,
+    val bpDiastolic: Int? = null,
+    val watchPosted: Boolean? = null,
+    val phonePosted: Boolean? = null,
+    /** Set only on new, undispatched events. Historical rows must never trigger a new alert. */
+    val pendingSinceMs: Long? = null,
+) {
+    fun toHealthAlert() = com.heartline.shared.hr.HealthAlert(
+        id, kind, atMs, bpm, threshold = threshold, context = context, normal = normal, trend = trend,
+        vital = vital, value = value, bpRecordId = bpRecordId, bpSystolic = bpSystolic, bpDiastolic = bpDiastolic,
+        watchPosted = watchPosted,
+    )
+}
 
 /** A background stress reading from the watch's rhythm windows (v8); [score] is null in sleep. */
 @Entity(tableName = "stress_samples")
@@ -107,11 +120,23 @@ data class RiseSymptomsEntity(
 
 @Dao
 interface HeartDao {
+    @Query("SELECT * FROM spo2_samples WHERE tsMs >= :fromMs AND tsMs < :untilMs ORDER BY tsMs DESC")
+    fun oxygenBetween(fromMs: Long, untilMs: Long): Flow<List<Spo2SampleEntity>>
+
+    @Query("SELECT * FROM skin_temp_samples WHERE tsMs >= :fromMs AND tsMs < :untilMs ORDER BY tsMs DESC")
+    fun temperaturesBetween(fromMs: Long, untilMs: Long): Flow<List<TempSampleEntity>>
+
+    @Query("SELECT * FROM stress_samples WHERE tsMs >= :fromMs AND tsMs < :untilMs ORDER BY tsMs DESC")
+    fun stressBetween(fromMs: Long, untilMs: Long): Flow<List<StressSampleEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertStandProbes(probes: List<StandProbeEntity>)
 
     @Query("SELECT * FROM stand_probes WHERE startMs >= :fromMs AND startMs < :toMs ORDER BY startMs")
     suspend fun standProbesBetween(fromMs: Long, toMs: Long): List<StandProbeEntity>
+
+    @Query("SELECT * FROM stand_probes WHERE startMs >= :from AND startMs < :until ORDER BY startMs DESC")
+    fun observeStandProbes(from: Long, until: Long): Flow<List<StandProbeEntity>>
 
     @Query("SELECT * FROM stand_probes WHERE startMs >= :fromMs ORDER BY startMs")
     fun standProbesSince(fromMs: Long): Flow<List<StandProbeEntity>>
@@ -216,14 +241,38 @@ interface HeartDao {
     @Query("SELECT * FROM alerts ORDER BY atMs DESC")
     fun alerts(): Flow<List<AlertEntity>>
 
+    @Query("SELECT * FROM alerts WHERE atMs >= :from AND atMs < :until ORDER BY atMs DESC")
+    fun alertsBetween(from: Long, until: Long): Flow<List<AlertEntity>>
+
+    @Query("SELECT * FROM spo2_attempts WHERE tsMs >= :from AND tsMs < :until ORDER BY tsMs DESC")
+    fun attemptsBetween(from: Long, until: Long): Flow<List<Spo2AttemptEntity>>
+
     @Query("SELECT MAX(atMs) FROM alerts WHERE trend = :trend")
     suspend fun lastTrendAlert(trend: String): Long?
 
     @Query("SELECT * FROM hr_minutes WHERE minuteStartMs >= :fromMs AND minuteStartMs < :toMs ORDER BY minuteStartMs")
     suspend fun minutesBetween(fromMs: Long, toMs: Long): List<HrMinuteEntity>
 
-    @Query("UPDATE alerts SET read = 1")
-    suspend fun markAlertsRead()
+    @Query("DELETE FROM alerts WHERE bpRecordId = :recordId")
+    suspend fun deleteReadingAlerts(recordId: String)
+
+    @Query("SELECT * FROM alerts WHERE pendingSinceMs IS NOT NULL AND read = 0")
+    suspend fun pendingAlerts(): List<AlertEntity>
+
+    @Query("SELECT * FROM alerts WHERE id = :id")
+    suspend fun alertById(id: String): AlertEntity?
+
+    @Query("UPDATE alerts SET watchPosted = :watchPosted, phonePosted = :phonePosted, pendingSinceMs = NULL WHERE id = :id AND read = 0")
+    suspend fun finishDelivery(id: String, watchPosted: Boolean?, phonePosted: Boolean): Int
+
+    @Query("UPDATE alerts SET read = 1, pendingSinceMs = NULL WHERE id = :id")
+    suspend fun markAlertRead(id: String): Int
+
+    @Query("SELECT id FROM alerts WHERE read = 0")
+    suspend fun unreadAlertIds(): List<String>
+
+    @Query("UPDATE alerts SET read = 1, pendingSinceMs = NULL WHERE id IN (:ids)")
+    suspend fun markRead(ids: List<String>)
 
     @Query("DELETE FROM hr_minutes")
     suspend fun deleteMinutes()

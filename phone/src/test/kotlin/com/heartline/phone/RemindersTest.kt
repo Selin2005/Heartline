@@ -40,6 +40,16 @@ class RemindersTest {
         assertTrue(Reminders.calibrationDue(cal, 26 * day))
         assertFalse(Reminders.calibrationDue(cal, 29 * day))
     }
+
+    @Test
+    fun localReminderFollowsClockChanges() {
+        val zone = java.time.ZoneId.of("Europe/Berlin")
+        val spring = LocalDateTime.of(2026, 3, 28, 9, 0).atZone(zone)
+        val autumn = LocalDateTime.of(2026, 10, 24, 9, 0).atZone(zone)
+        assertEquals(Duration.ofHours(23), Reminders.delayUntil(540, spring))
+        assertEquals(Duration.ofHours(25), Reminders.delayUntil(540, autumn))
+        assertEquals(Duration.ofHours(6 * 24 + 9), Reminders.delayUntilWeekly(spring))
+    }
 }
 
 private object SampleCalibration {

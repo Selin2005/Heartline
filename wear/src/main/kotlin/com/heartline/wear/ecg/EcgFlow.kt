@@ -118,7 +118,7 @@ fun EcgFlow(
             struggling = s.struggling,
         )
         EcgMeasureState.Analyzing -> EcgAnalyzingScreen()
-        is EcgMeasureState.Done -> EcgResultScreen(s.result, s.averageBpm, s.metrics, onDone = {
+        is EcgMeasureState.Done -> EcgResultScreen(s.result, s.averageBpm, s.metrics, onRetry = ::startWithPermission, onDone = {
             vm.reset()
             onExit()
         })

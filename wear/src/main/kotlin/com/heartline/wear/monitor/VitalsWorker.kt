@@ -290,8 +290,7 @@ class VitalsWorker(context: Context, params: WorkerParameters) :
         val limits = VitalsBaseline.limits(history, today, settings.alertSensitivity, profile.profile.value?.age(), settings.health.lung)
         output.enqueueBatch(HrBatch(UUID.randomUUID().toString(), emptyList(), spo2 = spo2Samples, skinTemp = temps, vitals = limits, spo2Attempts = attempts))
         alerts.forEach {
-            output.enqueueAlert(it)
-            output.notify(it)
+            output.deliver(it)
         }
         HLog.i(TAG, "vitals: context=$context spo2=${spo2Samples.map { it.percent }} temp=${temps.map { it.skinC }} alerts=${alerts.map { it.vital }}")
         return Result.success()

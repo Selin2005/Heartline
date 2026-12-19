@@ -89,13 +89,18 @@ class DataLayerTransport(context: Context, private val peerCapability: String, p
     /** First peer running Heartline, for remote activity launches. */
     suspend fun peerNodeId(): String? = peers().firstOrNull()?.id
 
-    override suspend fun send(path: String, data: ByteArray): Boolean {
-        val targets = lookup(routine = true) ?: return false
+    override suspend fun sendToOne(path: String, data: ByteArray) = send(path, data, single = true)
+
+    override suspend fun send(path: String, data: ByteArray) = send(path, data, single = false)
+
+    private suspend fun send(path: String, data: ByteArray, single: Boolean): Boolean {
+        val targets = lookup(routine = !single) ?: return false
         if (targets.isEmpty()) {
             HLog.w(TAG, "send $path: no peer${nextLookup()}")
             return false
         }
-        return targets.map { node ->
+        val selected = if (single) listOf(targets.sortedBy { it.id }.firstOrNull { it.isNearby } ?: targets.minBy { it.id }) else targets
+        return selected.map { node ->
             runCatching { messages.sendMessage(node.id, path, data).await() }
                 .onSuccess { HLog.i(TAG, "sent $path (${data.size} B) to ${node.displayName}") }
                 .onFailure { HLog.w(TAG, "sendMessage $path to ${node.displayName} failed", it) }

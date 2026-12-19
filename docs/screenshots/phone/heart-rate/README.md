@@ -1,6 +1,6 @@
-# Phone · Heart rate and alerts
+# Phone · Heart rate
 
-Heart rate over the day and week, resting rate, HRV and rhythm alerts.
+Heart rate over the day and week, resting rate and HRV.
 
 [← All screenshots](../../README.md)
 
@@ -18,5 +18,3 @@ Heart rate over the day and week, resting rate, HRV and rhythm alerts.
 | **After getting up: the PDF report for a doctor** | <img src="postural_report_page.png" width="240" alt=""> | — |
 | **Day chart with a selected hour** | <img src="hr_chart_selected_light.png" width="240" alt=""> | <img src="hr_chart_selected_dark.png" width="240" alt=""> |
 | **Week chart** | <img src="hr_chart_week_light.png" width="240" alt=""> | <img src="hr_chart_week_dark.png" width="240" alt=""> |
-| **Irregular rhythm and high / low heart rate alerts** | <img src="alerts_light.png" width="240" alt=""> | <img src="alerts_dark.png" width="240" alt=""> |
-| **Alerts with a heart-rate-after-getting-up notice** | <img src="alerts_postural_light.png" width="240" alt=""> | <img src="alerts_postural_dark.png" width="240" alt=""> |

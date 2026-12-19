@@ -58,7 +58,6 @@ data class HeartRateUi(
     val hrvTodayMs: Int? = null,
     val hrvWeek: List<Float?> = emptyList(),
     val weekLabels: List<String> = emptyList(),
-    val unreadAlerts: Int = 0,
     /** Today's sleep (average and lowest) and exercise (minutes and highest), from the watch's recognition. */
     val sleepAvgBpm: Int? = null,
     val sleepMinBpm: Int? = null,
@@ -80,6 +79,7 @@ data class HeartRateUi(
     val dayByActivity: Map<HrContext, List<RangeBucket>> = emptyMap(),
     /** The link to the report of rises after getting up; null until a pattern was found. */
     val postural: PosturalBannerUi? = null,
+    val today: LocalDate = LocalDate.now(),
 )
 
 data class AlertUi(
@@ -101,6 +101,8 @@ data class AlertUi(
     val value: Float? = null,
     /** Sent by a watch app version other than the phone's (older algorithms), or null. */
     val otherWatchVersion: String? = null,
+    val event: com.heartline.shared.hr.HealthAlert? = null,
+    val phonePosted: Boolean? = null,
 )
 
 /** Pure summaries so they can be unit tested. */
@@ -177,11 +179,10 @@ class HeartRateViewModel(
 
     private val base = combine(
         repository.minutes(monthStart, dayEnd),
-        repository.alerts,
         profile,
         settings,
         watchLimits,
-    ) { month, alerts, (years, sex), monitor, sent ->
+    ) { month, (years, sex), monitor, sent ->
         val week = month.filter { it.minuteStartMs >= weekStart }
         val todays = week.filter { it.minuteStartMs >= dayStart }
         val latest = week.lastOrNull()
@@ -189,7 +190,10 @@ class HeartRateViewModel(
         val monthDays = (0..29).map { today.minusDays(29L - it) }
         fun daily(from: Long, list: List<HrMinuteEntity>) = HrBuckets.of(
             list.map { m ->
-                val dayIndex = ((m.minuteStartMs - from) / 86_400_000L).toInt()
+                val dayIndex = java.time.temporal.ChronoUnit.DAYS.between(
+                    Instant.ofEpochMilli(from).atZone(zone).toLocalDate(),
+                    Instant.ofEpochMilli(m.minuteStartMs).atZone(zone).toLocalDate(),
+                ).toInt()
                 HrBuckets.Slot(dayIndex, m.minBpm, m.maxBpm, m.avgBpm)
             },
             1,
@@ -213,6 +217,7 @@ class HeartRateViewModel(
         val zoneRest = HeartSummaries.resting(week) ?: limits.restNormal
         val exercise = todays.filter { it.activity == HrContext.EXERCISE }
         HeartRateUi(
+            today = today,
             latestBpm = latest?.avgBpm,
             latestTime = latest?.let { "${formatter.date(it.minuteStartMs)} ${formatter.time(it.minuteStartMs)}" },
             restingBpm = HeartSummaries.resting(todays),
@@ -226,7 +231,6 @@ class HeartRateViewModel(
             hrvTodayMs = HeartSummaries.hrv(todays),
             hrvWeek = days.map { day -> HeartSummaries.hrv(week.filter { it.minuteStartMs in dayRange(day) })?.toFloat() },
             weekLabels = days.map { it.dayOfWeek.getDisplayName(TextStyle.NARROW, locale) },
-            unreadAlerts = alerts.count { !it.read },
             sleepAvgBpm = sleep?.first,
             sleepMinBpm = sleep?.second,
             exerciseMinutes = exercise.size,
@@ -266,8 +270,10 @@ class AlertsViewModel(
         list.map { it.toUi(HeartSummaries.ecgFollowUp(it, recordings)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    fun markRead(id: String) = viewModelScope.launch { repository.markAlertRead(id) }
+
     fun markRead() = viewModelScope.launch { repository.markAlertsRead() }
 
     private fun AlertEntity.toUi(ecgRegular: Boolean?) =
-        AlertUi(id, kind, formatter.date(atMs), formatter.time(atMs), bpm, windowCount, read, threshold, context, ecgRegular, normal, trend, vital, value, watchVersion?.takeIf { it != phoneVersion })
+        AlertUi(id, kind, formatter.date(atMs), formatter.time(atMs), bpm, windowCount, read, threshold, context, ecgRegular, normal, trend, vital, value, watchVersion?.takeIf { it != phoneVersion }, toHealthAlert(), phonePosted)
 }

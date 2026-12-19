@@ -6,6 +6,10 @@ package com.heartline.phone.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.semantics.Role
+import com.heartline.phone.ui.theme.ink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +71,7 @@ fun CardRow(
     showDivider: Boolean = false,
     dividerStart: Dp = if (leading != null) 76.dp else 20.dp,
     onClick: (() -> Unit)? = null,
-    subtitleMaxLines: Int = 2,
+    subtitleMaxLines: Int = Int.MAX_VALUE,
 ) {
     val colors = HeartlineTheme.colors
     Column(modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
@@ -113,7 +117,7 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         style = MaterialTheme.typography.titleSmall,
-        color = HeartlineTheme.colors.onSurfaceVariant,
+        color = HeartlineTheme.colors.primary,
         modifier = modifier.padding(start = Dimens.gutter + 12.dp, top = 8.dp),
     )
 }
@@ -136,7 +140,7 @@ fun IconBadge(icon: ImageVector, tint: Color, modifier: Modifier = Modifier, siz
 @Composable
 fun MetricValue(value: String, unit: String?, modifier: Modifier = Modifier, large: Boolean = false) {
     val colors = HeartlineTheme.colors
-    Row(verticalAlignment = Alignment.Bottom, modifier = modifier) {
+    FlowRow(modifier = modifier, itemVerticalAlignment = Alignment.Bottom) {
         Text(
             value,
             style = if (large) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium,
@@ -161,13 +165,13 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
     Text(
         text,
         style = MaterialTheme.typography.labelLarge,
-        color = if (selected) androidx.compose.ui.graphics.Color.White else colors.onBackground,
+        color = if (selected) colors.primary.ink() else colors.onBackground,
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(if (selected) colors.primary else colors.surface)
             .border(1.dp, if (selected) colors.primary else colors.divider, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
     )
 }
 

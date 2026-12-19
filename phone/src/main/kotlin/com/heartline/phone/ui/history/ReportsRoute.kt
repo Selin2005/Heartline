@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Selin and Heartline contributors
+
+package com.heartline.phone.ui.history
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.heartline.phone.R
+import com.heartline.phone.data.BpRepository
+import com.heartline.phone.data.HeartDao
+import com.heartline.phone.data.RecordRepository
+import com.heartline.phone.data.SettingsRepository
+import com.heartline.phone.ui.components.CardRow
+import com.heartline.phone.ui.components.CardTitle
+import com.heartline.phone.ui.components.Chip
+import com.heartline.phone.ui.components.LinkButton
+import com.heartline.phone.ui.components.PillButton
+import com.heartline.phone.ui.components.ReachabilityScaffold
+import com.heartline.phone.ui.components.RoundedCard
+import com.heartline.phone.ui.components.ShareAction
+import com.heartline.phone.ui.components.TonalPillButton
+import com.heartline.phone.ui.components.gutter
+import com.heartline.phone.ui.components.label
+import com.heartline.phone.ui.share.ShareRequest
+import com.heartline.shared.model.Metric
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import org.koin.compose.koinInject
+import java.time.LocalDate
+
+@Composable
+fun ReportsRoute(
+    share: (ShareRequest) -> Unit,
+    onHistory: (Metric?) -> Unit,
+    onOpenPostural: () -> Unit,
+    metric: Metric? = null,
+    weekEnd: Long? = null,
+    onBack: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val records = koinInject<RecordRepository>()
+    val heart = koinInject<HeartDao>()
+    val bp = koinInject<BpRepository>()
+    val settings = koinInject<SettingsRepository>()
+    val now = today()
+    var end by rememberSaveable { mutableStateOf(weekEnd?.let(LocalDate::ofEpochDay)) }
+    var days by rememberSaveable { mutableIntStateOf(7) }
+    var selected by rememberSaveable { mutableStateOf(metric) }
+    var chooseDate by rememberSaveable { mutableStateOf(false) }
+    var chooseMetric by rememberSaveable { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    val period = Period(end ?: now.end, days, now.zone)
+    val result = key(period, selected, retry) {
+        remember {
+            val filter = selected
+            combine(
+                timeline(records, heart, period.previous.from, period.until),
+                heart.spo2AttemptsSince(period.from),
+                bp.validations,
+                bp.calibration,
+                settings.monitor,
+            ) { readings, attempts, checks, calibration, prefs ->
+                val data = ReportInputs(readings, attempts, checks, calibration?.isValid(System.currentTimeMillis()) == true)
+                Result.success(data.buildReport(context.resources, period, filter, prefs.dailyGoal, prefs.temperatureFahrenheit))
+            }.catch { emit(Result.failure(it)) }.flowOn(Dispatchers.Default)
+        }.collectAsStateWithLifecycle(null).value
+    }
+    val report = result?.getOrNull()
+    if (chooseDate) DateDialog(period.end, now.end, { chooseDate = false }) { end = it; chooseDate = false }
+    if (chooseMetric) ChoiceDialog(
+        R.string.timeline_metric, listOf(null) + Metric.entries, selected,
+        { it?.label ?: R.string.timeline_metrics }, { chooseMetric = false },
+    ) { selected = it; chooseMetric = false }
+    ReachabilityScaffold(
+        title = stringResource(R.string.tab_reports),
+        subtitle = period.label(),
+        onBack = onBack,
+        actions = {
+            if (report?.hasData == true) ShareAction {
+                share(summaryRequest(context, selected?.name ?: "Overview", report.title, report.summary()))
+            }
+        },
+    ) {
+        item {
+            FlowRow(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (n in listOf(1, 7, 30)) Chip(if (n == 1) "1 day" else "$n days", days == n) { days = n }
+                Chip(stringResource(selected?.label ?: R.string.timeline_metrics), selected != null) { chooseMetric = true }
+                LinkButton(stringResource(R.string.timeline_day), { chooseDate = true })
+            }
+        }
+        if (report == null) item { LoadStatus(result?.isFailure == true) { retry++ } }
+        else {
+            item {
+                RoundedCard(Modifier.gutter()) {
+                    CardTitle(report.title)
+                    report.header.forEach { Caption(it) }
+                    if (!report.hasData) Caption(stringResource(R.string.timeline_empty))
+                }
+            }
+            report.sections.forEach { section ->
+                item {
+                    RoundedCard(Modifier.gutter(), onClick = { onHistory(section.metric) }) {
+                        CardTitle(section.title)
+                        section.lines.forEach { Caption(it) }
+                        LinkButton(stringResource(R.string.action_view_all), { onHistory(section.metric) })
+                    }
+                }
+            }
+            if (selected == null || selected == Metric.HEART_RATE) item {
+                TonalPillButton(stringResource(R.string.postural_report_title), onOpenPostural, Modifier.gutter())
+            }
+            item { RoundedCard(Modifier.gutter()) { Caption(report.disclaimer) } }
+        }
+    }
+}
+
+@Composable
+fun TodayCard(onMeasure: (Metric) -> Unit, onReports: () -> Unit) {
+    val day = today()
+    val records = koinInject<RecordRepository>()
+    val settings = koinInject<SettingsRepository>()
+    val prefs by settings.monitor.collectAsStateWithLifecycle(null)
+    val rows by remember(day) { records.observeRange(day.from, day.until) }.collectAsStateWithLifecycle(emptyList())
+    TodayProgress(prefs?.dailyGoal.orEmpty(), rows.map { it.entity.kind.metric }.toSet(), onMeasure, onReports)
+}
+
+@Composable
+fun TodayProgress(goal: List<Metric>, done: Set<Metric>, onMeasure: (Metric) -> Unit = {}, onReports: () -> Unit = {}) {
+    RoundedCard(Modifier.gutter()) {
+        CardTitle("Today") { LinkButton(stringResource(R.string.tab_reports), onReports) }
+        if (goal.isNotEmpty()) {
+            Caption("${goal.count { it in done }} of ${goal.size} check-ins complete")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                goal.forEach { m -> LinkButton((if (m in done) "✓ " else "") + stringResource(m.label), { onMeasure(m) }) }
+            }
+        }
+    }
+}
+
+@Composable
+fun RecordRoute(
+    id: String,
+    onBack: () -> Unit,
+    share: (ShareRequest) -> Unit,
+    onMetric: (Metric) -> Unit,
+    onDelete: ((String) -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val records = koinInject<RecordRepository>()
+    val prefs by koinInject<SettingsRepository>().monitor.collectAsStateWithLifecycle(null)
+    val checks by koinInject<BpRepository>().validations.collectAsStateWithLifecycle(emptyList())
+    val row by remember(id) { records.observe(id) }.collectAsStateWithLifecycle(null)
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    val reading = row
+    if (reading == null) {
+        com.heartline.phone.ui.MissingRecord(onBack)
+        return
+    }
+    val metric = reading.entity.kind.metric
+    val title = stringResource(metric.label)
+    val time = displayInstant(reading.entity.startedAtMs, today().zone)
+    val f = prefs?.temperatureFahrenheit == true
+    val summary = reading.summary
+    val lines = listOfNotNull(summary.displayValue(context.resources, f), summary.badge(context.resources)) +
+        summary.details(context.resources, f, checks.firstOrNull { it.readingId == id })
+    ReachabilityScaffold(title = title, subtitle = time, onBack = onBack, actions = {
+        ShareAction { share(summaryRequest(context, metric.name, title, (listOf(time) + lines + context.getString(R.string.not_a_diagnosis)).joinToString("\n"))) }
+    }) {
+        item {
+            RoundedCard(Modifier.gutter()) {
+                CardTitle(lines.first())
+                Spacer(Modifier.height(8.dp))
+                lines.drop(1).forEach { Caption(it) }
+            }
+        }
+        item { PillButton(stringResource(R.string.inbox_review, title), { onMetric(metric) }, Modifier.gutter()) }
+        if (onDelete != null) item { LinkButton(stringResource(R.string.action_delete), { deleting = true }, Modifier.gutter()) }
+    }
+    if (deleting && onDelete != null) AlertDialog(
+        onDismissRequest = { deleting = false },
+        title = { Text("Delete this reading?") },
+        text = { Text("This removes it from your phone and requests removal from your watch. You can’t undo this.") },
+        confirmButton = { TextButton(onClick = { deleting = false; onDelete(id) }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}

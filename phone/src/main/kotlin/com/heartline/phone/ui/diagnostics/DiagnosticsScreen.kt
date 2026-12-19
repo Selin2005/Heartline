@@ -24,6 +24,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +77,37 @@ fun DiagnosticsScreen(
 ) {
     val colors = HeartlineTheme.colors
     val uri = LocalUriHandler.current
+    var prompt by rememberSaveable { mutableStateOf<String?>(null) }
+    prompt?.let { action ->
+        val exporting = action == "export"
+        val deleting = action == "delete"
+        val title = when {
+            exporting -> "Save private diagnostics"
+            deleting -> "Delete logs?"
+            else -> "Review public report"
+        }
+        val message = when {
+            exporting -> "This ZIP can contain phone and watch logs, raw sensor data, saved measurements, waves and cuff readings. Keep it private. Never attach it to a public issue."
+            deleting -> "Clear diagnostic logs on your phone and request deletion on your watch. This can’t be undone. Saved measurements and exported files stay unchanged."
+            else -> "GitHub issues are public. Include the app versions, device models, steps and expected result. Leave out personal details, health readings and diagnostic files."
+        }
+        AlertDialog(
+            onDismissRequest = { prompt = null },
+            title = { Text(title) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = {
+                    prompt = null
+                    when {
+                        exporting -> onExport()
+                        deleting -> onDelete()
+                        else -> runCatching { uri.openUri("${AppInfo.ISSUES_URL}/new/choose") }
+                    }
+                }) { Text(if (exporting) "Choose folder" else if (deleting) "Delete logs" else "Open GitHub") }
+            },
+            dismissButton = { TextButton(onClick = { prompt = null }) { Text("Cancel") } },
+        )
+    }
     ReachabilityScaffold(title = stringResource(R.string.diag_title), onBack = onBack) {
         item {
             RoundedCard(Modifier.gutter()) {
@@ -107,7 +142,11 @@ fun DiagnosticsScreen(
                     }
                     else -> {
                         if (saved != null) {
-                            Result(Icons.Rounded.CheckCircle, colors.statusNormal, stringResource(R.string.diag_saved, saved.file))
+                            if (saved.watchReached && saved.missingParts == 0) {
+                                Result(Icons.Rounded.CheckCircle, colors.statusNormal, stringResource(R.string.diag_saved, saved.file))
+                            } else {
+                                Text("Partial export · ${saved.file}", color = colors.statusWarn)
+                            }
                             if (!saved.watchReached) Result(Icons.Rounded.ErrorOutline, colors.statusWarn, stringResource(R.string.diag_watch_unreachable))
                             if (saved.missingParts > 0) {
                                 Result(Icons.Rounded.ErrorOutline, colors.statusWarn, stringResource(R.string.diag_watch_missing, saved.missingParts))
@@ -118,7 +157,7 @@ fun DiagnosticsScreen(
                             Result(Icons.Rounded.ErrorOutline, colors.statusWarn, stringResource(R.string.diag_failed, error))
                             Spacer(Modifier.height(12.dp))
                         }
-                        PillButton(stringResource(R.string.diag_export), onClick = onExport)
+                        PillButton(stringResource(R.string.diag_export), onClick = { prompt = "export" })
                     }
                 }
                 if (!ui.enabled) {
@@ -142,13 +181,13 @@ fun DiagnosticsScreen(
                     stringResource(R.string.diag_delete),
                     leading = { IconBadge(Icons.Rounded.DeleteOutline, colors.onSurfaceVariant) },
                     showDivider = true,
-                    onClick = onDelete,
+                    onClick = { prompt = "delete" },
                 )
                 CardRow(
                     stringResource(R.string.about_report_issue),
                     subtitle = stringResource(R.string.diag_report_sub),
                     leading = { IconBadge(Icons.Rounded.BugReport, colors.onSurfaceVariant) },
-                    onClick = { runCatching { uri.openUri("${AppInfo.ISSUES_URL}/new/choose") } },
+                    onClick = { prompt = "report" },
                 )
             }
         }

@@ -5,6 +5,8 @@ package com.heartline.phone.data
 
 import com.heartline.datalayer.diag.HLog
 import com.heartline.shared.hr.HealthAlert
+import com.heartline.shared.model.RecordSummary
+import com.heartline.shared.bp.BpSafety
 import com.heartline.shared.hr.describe
 import com.heartline.shared.hr.HeartLimits
 import com.heartline.shared.stress.StressLimits
@@ -34,6 +36,7 @@ import java.util.UUID
 class HeartRepository(
     private val dao: HeartDao,
     private val onAlert: suspend (HealthAlert) -> Unit = {},
+    private val onRead: (String) -> Unit = {},
     private val onLimits: suspend (HeartLimits) -> Unit = {},
     private val onVitalsLimits: suspend (VitalsLimits) -> Unit = {},
     private val onStressLimits: suspend (StressLimits) -> Unit = {},
@@ -113,7 +116,7 @@ class HeartRepository(
      * Rises after getting up (docs/algorithms/POSTURAL_RISE.md): found here rather than on the
      * watch, which keeps only 90 minutes while a pattern takes days, from the minutes and the
      * watch's stand probes of the last two weeks. The notice is the phone's own: it carries no
-     * watch version, and no watch ever receives it.
+     * watch version. Delivery still prefers the watch.
      */
     private suspend fun checkPosturalRise(nowMs: Long) {
         val cfg = settings()
@@ -136,25 +139,52 @@ class HeartRepository(
             trend = HeartTrend.POSTURAL_RISE, value = pattern.medianRiseBpm.toFloat(),
         )
         HLog.i("Heartline/Alert", "postural rise: ${pattern.events} rises on ${pattern.days} days (${events.count { it.source == RiseSource.PROBE }} measured), symptoms=${pattern.withSymptoms} ${alert.describe()}")
-        dao.insertAlert(AlertEntity(alert.id, alert.kind, alert.atMs, alert.bpm, 0, threshold = alert.threshold, context = alert.context, normal = alert.normal, trend = alert.trend, value = alert.value))
-        onAlert(alert)
+        insert(alert, null)
     }
 
-    /**
-     * Stores an alert and notifies once. The watch resends an alert until the phone acknowledges
-     * it, so the same alert can arrive again (after a reconnect or an update): only a new one notifies.
-     */
-    override suspend fun saveAlert(alert: HealthAlert) {
-        val from = watchVersion()
-        val row = dao.insertAlert(
-            AlertEntity(alert.id, alert.kind, alert.atMs, alert.bpm, alert.windowStartsMs.size, threshold = alert.threshold, context = alert.context, normal = alert.normal, trend = alert.trend, vital = alert.vital, value = alert.value, watchVersion = from),
+    /** The phone may refine a pressure estimate before it triggers this notice. */
+    suspend fun pressureAlert(recordId: String, atMs: Long, reading: RecordSummary.BloodPressure) {
+        if (!reading.confirmed || reading.safety == BpSafety.NONE) return
+        val kind = if (reading.safety == BpSafety.VERY_HIGH) AlertKind.HIGH_HEART_RATE else AlertKind.LOW_HEART_RATE
+        insert(
+            HealthAlert(
+                "bp-$recordId", kind, atMs, null, bpRecordId = recordId,
+                bpSystolic = reading.systolic, bpDiastolic = reading.diastolic,
+            ),
+            null,
         )
-        val fresh = row != -1L
-        HLog.i("Heartline/Alert", "received ${alert.describe()} watch=${from ?: "unknown"} ${if (fresh) "notified" else "duplicate, not notified"}")
-        if (fresh) onAlert(alert)
     }
 
-    suspend fun markAlertsRead() = dao.markAlertsRead()
+    override suspend fun saveAlert(alert: HealthAlert) = insert(alert, watchVersion())
+
+    /** Insert before dispatch. Watch resends preserve the original receipt and read state. */
+    private suspend fun insert(alert: HealthAlert, from: String?) {
+        val delivered = alert.watchPosted == true
+        val row = dao.insertAlert(
+            AlertEntity(
+                alert.id, alert.kind, alert.atMs, alert.bpm, alert.windowStartsMs.size,
+                threshold = alert.threshold, context = alert.context, normal = alert.normal, trend = alert.trend,
+                vital = alert.vital, value = alert.value, watchVersion = from, bpRecordId = alert.bpRecordId,
+                bpSystolic = alert.bpSystolic, bpDiastolic = alert.bpDiastolic, watchPosted = alert.watchPosted,
+                phonePosted = if (delivered) false else null, pendingSinceMs = if (delivered) null else System.currentTimeMillis(),
+            ),
+        )
+        HLog.i("Heartline/Alert", "stored=${row != -1L} watchPosted=${alert.watchPosted}")
+        if (row != -1L && !delivered) onAlert(alert)
+    }
+
+    suspend fun markAlertRead(id: String): Boolean {
+        val found = dao.markAlertRead(id) > 0
+        if (found) onRead(id)
+        return found
+    }
+
+    suspend fun markAlertsRead() {
+        // Snapshot the targets. Do not mark anything that arrives during this operation.
+        val ids = dao.unreadAlertIds()
+        ids.chunked(500).forEach { dao.markRead(it) }
+        ids.forEach(onRead)
+    }
 
     companion object {
         /** The SpO2 tries are for the "today" card and a look back; two weeks is plenty. */

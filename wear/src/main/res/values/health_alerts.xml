@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Selin and Heartline contributors -->
+<resources>
+    <string name="channel_link_requests">Device requests</string>
+    <string name="alert_postural_title">Heart rate rises a lot after getting up</string>
+    <string name="alert_postural_text">On several days this fortnight, your heart rate rose by about %1$d bpm within 10 minutes of getting up (from about %2$d to %3$d bpm). This is a pattern, not a diagnosis. Consider talking to a doctor about it, especially if you feel dizzy, light-headed or faint when standing.</string>
+    <string name="alert_bp_high_title">Blood pressure %1$d/%2$d mmHg, confirmed</string>
+    <string name="alert_bp_low_title">Low blood pressure %1$d/%2$d mmHg, confirmed</string>
+</resources>

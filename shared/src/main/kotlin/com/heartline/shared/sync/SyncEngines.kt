@@ -56,12 +56,15 @@ interface RecordSink {
 class WatchSyncEngine(
     private val transport: SyncTransport,
     private val outbox: Outbox,
+    private val onErase: (suspend (Erasure) -> Unit)? = null,
     private val onRemoteDelete: suspend (String) -> Unit = {},
     private val onSettings: suspend (MonitorSettings) -> Unit = {},
     private val onCalibration: suspend (BpCalibration?) -> Unit = {},
     private val onCaptureRequest: suspend (CaptureRequest) -> Unit = {},
     private val onProfile: suspend (UserProfile) -> Unit = {},
     private val onOpen: suspend (String) -> Unit = {},
+    private val onAlertPost: suspend (AlertPost) -> Boolean = { false },
+    private val onAlertCancel: (String) -> Unit = {},
     private val onStatus: suspend (PhoneStatus) -> Unit = {},
     private val onLogRequest: suspend (LogRequest) -> Unit = {},
     /** The phone stored a log file this watch sent to it ([sendArchive]). */
@@ -127,12 +130,24 @@ class WatchSyncEngine(
                 val ack = Protocol.json.decodeFromString<Ack>(envelope.data.decodeToString())
                 if (ack.ok) outbox.markDelivered(ack.id)
             }
+            Protocol.ERASE -> {
+                val erase = onErase ?: return
+                val request = Protocol.json.decodeFromString<Erasure>(envelope.data.decodeToString())
+                erase(request)
+                transport.send(Protocol.ERASE_ACK, request.token.encodeToByteArray())
+            }
             Protocol.DELETE -> onRemoteDelete(Protocol.json.decodeFromString<DeleteRecord>(envelope.data.decodeToString()).id)
             Protocol.SETTINGS -> onSettings(Protocol.json.decodeFromString<MonitorSettings>(envelope.data.decodeToString()))
             Protocol.BP_CALIBRATION -> onCalibration(
                 envelope.data.decodeToString().takeIf { it != "null" }?.let { Protocol.json.decodeFromString<BpCalibration>(it) }
             )
             Protocol.OPEN -> onOpen(envelope.data.decodeToString())
+            Protocol.ALERT_POST -> {
+                val request = Protocol.json.decodeFromString<AlertPost>(envelope.data.decodeToString())
+                val receipt = AlertReceipt(request.alert.id, onAlertPost(request))
+                transport.send(Protocol.ALERT_RECEIPT, Protocol.json.encodeToString(receipt).encodeToByteArray())
+            }
+            Protocol.ALERT_CANCEL -> onAlertCancel(envelope.data.decodeToString())
             Protocol.STATUS -> onStatus(Protocol.json.decodeFromString<PhoneStatus>(envelope.data.decodeToString()))
             Protocol.PROFILE -> onProfile(Protocol.json.decodeFromString<UserProfile>(envelope.data.decodeToString()))
             Protocol.BP_CALIBRATION_CAPTURE -> onCaptureRequest(
@@ -153,9 +168,13 @@ class PhoneSyncEngine(
     private val transport: SyncTransport,
     private val sink: RecordSink,
     private val heart: HeartDataSink? = null,
+    private val erasures: ErasureFilter? = null,
+    private val onEraseAck: (String) -> Unit = {},
+    private val onDeleteRecord: (suspend (String) -> Unit)? = null,
     private val onHello: suspend (Hello) -> Unit = {},
     private val onCaptureResult: suspend (CaptureResult) -> Unit = {},
     private val onSetupRequest: suspend (SetupRequest) -> Unit = {},
+    private val onAlertRead: suspend (String) -> Boolean = { false },
     private val onSettings: suspend (MonitorSettings) -> Unit = {},
     /** A raw BP session log arrived (id, encoded bytes); acked after it returns. */
     private val onSessionLog: suspend (String, ByteArray) -> Unit = { _, _ -> },
@@ -186,9 +205,11 @@ class PhoneSyncEngine(
 
     private suspend fun handleLocked(envelope: Envelope) {
         when {
+            envelope.path == Protocol.ERASE_ACK -> onEraseAck(envelope.data.decodeToString())
             envelope.path == Protocol.RECORD_META -> {
                 val meta = Protocol.json.decodeFromString<RecordMeta>(envelope.data.decodeToString())
-                if (sink.contains(meta.id)) {
+                if (erasures?.accepts(meta.id, meta.startedAtMs) == false || sink.contains(meta.id)) {
+                    waves.remove(meta.id)
                     ack(meta.id)
                 } else {
                     metas[meta.id] = meta
@@ -197,12 +218,16 @@ class PhoneSyncEngine(
             }
             envelope.path == Protocol.HR_BATCH -> {
                 val batch = Protocol.json.decodeFromString<HrBatch>(envelope.data.decodeToString())
-                heart?.saveBatch(batch)
+                if (erasures == null) heart?.saveBatch(batch) else erasures.remaining(batch)?.let { heart?.saveBatch(it) }
                 ack(batch.id)
+            }
+            envelope.path == Protocol.ALERT_READ -> {
+                val read = Protocol.json.decodeFromString<AlertRead>(envelope.data.decodeToString())
+                if (onAlertRead(read.alertId)) ack(read.id)
             }
             envelope.path == Protocol.ALERT -> {
                 val alert = Protocol.json.decodeFromString<HealthAlert>(envelope.data.decodeToString())
-                heart?.saveAlert(alert)
+                if (erasures?.accepts(alert.id, alert.atMs) != false) heart?.saveAlert(alert)
                 ack(alert.id)
             }
             envelope.path == Protocol.HELLO -> onHello(Protocol.json.decodeFromString<Hello>(envelope.data.decodeToString()))
@@ -222,7 +247,7 @@ class PhoneSyncEngine(
             )
             envelope.path == Protocol.MEASURE_RESULT -> {
                 val result = Protocol.json.decodeFromString<MeasureResult>(envelope.data.decodeToString())
-                onMeasureResult(result)
+                if (erasures?.accepts(result.recordId, result.startedAtMs) != false) onMeasureResult(result)
                 ack(result.id)
             }
             envelope.path.startsWith(Protocol.LOGS_PREFIX) -> onLogs(envelope.path.removePrefix(Protocol.LOGS_PREFIX), envelope.data)
@@ -242,7 +267,7 @@ class PhoneSyncEngine(
             }
             envelope.path.startsWith(Protocol.RECORD_WAVE_PREFIX) -> {
                 val id = envelope.path.removePrefix(Protocol.RECORD_WAVE_PREFIX)
-                if (sink.contains(id)) return
+                if (erasures?.removed(id) == true || sink.contains(id)) return
                 waves[id] = WaveCodec.decode(envelope.data).samples
                 tryComplete(id)
             }
@@ -280,8 +305,23 @@ class PhoneSyncEngine(
         transport.send(Protocol.SETTINGS, Protocol.json.encodeToString(settings).encodeToByteArray())
 
     suspend fun requestDelete(id: String) {
+        onDeleteRecord?.let { delete ->
+            lock.withLock {
+                metas.remove(id)
+                waves.remove(id)
+                delete(id)
+            }
+            return
+        }
         sink.delete(id)
         transport.send(Protocol.DELETE, Protocol.json.encodeToString(DeleteRecord(id)).encodeToByteArray())
+    }
+
+    /** Serialize local erasure with inbound sync and forget incomplete recordings. */
+    suspend fun eraseHistory(delete: suspend () -> Unit) = lock.withLock {
+        metas.clear()
+        waves.clear()
+        delete()
     }
 
     private suspend fun tryComplete(id: String) {

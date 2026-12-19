@@ -39,6 +39,11 @@ class WatchProfileStore(context: Context) {
     )
     val profile: StateFlow<UserProfile?> = state.asStateFlow()
 
+    fun reset() {
+        prefs.edit().clear().apply()
+        state.value = null
+    }
+
     fun update(profile: UserProfile) {
         prefs.edit().putString(KEY, Protocol.json.encodeToString(profile)).apply()
         state.value = profile

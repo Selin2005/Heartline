@@ -3,8 +3,6 @@
 
 package com.heartline.phone
 
-import android.Manifest
-import android.os.Build
 import android.content.Intent
 import android.os.Bundle
 import android.service.quicksettings.TileService
@@ -12,9 +10,6 @@ import com.heartline.phone.link.PhoneRoutes
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.heartline.datalayer.DeepLinks
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.heartline.phone.notify.PhoneNotifier
@@ -39,22 +34,27 @@ class MainActivity : ComponentActivity() {
         linkOf(intent)?.let { deepLink = it }
     }
 
-    /** A heartline:// link, or the settings for a long-pressed Quick Settings tile. */
-    private fun linkOf(intent: Intent?): String? =
-        if (intent?.action == TileService.ACTION_QS_TILE_PREFERENCES) PhoneRoutes.SETTINGS else DeepLinks.route(intent?.data, DeepLinks.PHONE_HOST)
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(PENDING_LINK, deepLink)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun linkOf(intent: Intent?): String? = when {
+        intent?.action == TileService.ACTION_QS_TILE_PREFERENCES -> PhoneRoutes.SETTINGS
+        intent?.getBooleanExtra(PhoneNotifier.EXTRA_OPEN_ALERTS, false) == true -> "alerts"
+        else -> DeepLinks.route(intent?.data, DeepLinks.PHONE_HOST)
+    }
+
+    private companion object {
+        const val PENDING_LINK = "pending_link"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) deepLink = linkOf(intent)
-        val openAlerts = intent?.getBooleanExtra(PhoneNotifier.EXTRA_OPEN_ALERTS, false) == true
+        deepLink = if (savedInstanceState == null) linkOf(intent) else savedInstanceState.getString(PENDING_LINK)
         setContent {
             HeartlineTheme {
-                // Heart alerts are mirrored as phone notifications (Android 13+ needs consent).
-                val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-                LaunchedEffect(Unit) {
-                    if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
                 val onboarding: OnboardingViewModel = koinViewModel()
                 val onboarded by onboarding.onboarded.collectAsStateWithLifecycle()
                 val acceptedTerms by onboarding.acceptedTerms.collectAsStateWithLifecycle()
@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
                     // Once after an update that asks something new: until answered, monitoring runs as it was.
                     monitoringSetup != null && monitoringSetup!! < com.heartline.shared.hr.MonitorSettings.SETUP_VERSION ->
                         com.heartline.phone.ui.onboarding.MonitoringSetupRoute(onDone = {})
-                    else -> HeartlineApp(openAlerts = openAlerts, deepLink = deepLink, onDeepLinkHandled = { deepLink = null })
+                    else -> HeartlineApp(deepLink = deepLink, onDeepLinkHandled = { deepLink = null })
                 }
             }
         }

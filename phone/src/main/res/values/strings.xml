@@ -24,7 +24,7 @@
 
     <!-- Tabs -->
     <string name="tab_home">Home</string>
-    <string name="tab_history">History</string>
+    <string name="tab_history">Hostory</string>
     <string name="tab_settings">Settings</string>
 
     <!-- Metrics -->
@@ -178,13 +178,13 @@
     <string name="hr_zone">Zone %1$d</string>
     <string name="hr_minutes_short">%1$d min</string>
     <string name="alerts_title">Notifications</string>
-    <string name="alerts_history">Heart notifications</string>
+    <string name="alerts_history">Health notifications</string>
     <string name="alerts_unread">%1$d new</string>
     <string name="alerts_none_new">No new notifications</string>
     <string name="alerts_empty_title">No notifications</string>
-    <string name="alerts_empty_body">You\'ll see irregular rhythm and high or low heart rate notifications here.</string>
+    <string name="alerts_empty_body">When Heartline notices a change in your readings, you can review it here.</string>
     <string name="alerts_footer">Notifications are checks, not a diagnosis. Your watch looks for an irregular rhythm only while you\'re still, and can\'t detect heart attacks, blood clots or stroke.</string>
-    <string name="channel_alerts">Heart alerts</string>
+    <string name="channel_alerts">Health alerts</string>
     <string name="alert_irn_title">Irregular rhythm</string>
     <string name="alert_irn_text">Your heart showed signs of an irregular rhythm. Take an ECG and talk to your doctor if this continues.</string>
     <string name="alert_irn_detail">%1$d irregular checks</string>
@@ -204,12 +204,12 @@
     <string name="alert_spo2_nights_title">Lower blood oxygen in sleep</string>
     <string name="alert_spo2_nights_text">Your blood oxygen in sleep has been lower than usual. This can come with an illness, high altitude or breathing problems in sleep. Talk to a doctor if it continues.</string>
     <string name="alert_temp_title">Warmer nights than usual</string>
-    <string name="alert_temp_text">Your skin temperature in sleep has been about %1$s °C higher than usual for two nights. Rest, and if you feel unwell, measure your body temperature with a thermometer.</string>
+    <string name="alert_temp_text">Your skin temperature in sleep has been about %1$s higher than usual for two nights. Rest, and if you feel unwell, measure your body temperature with a thermometer.</string>
     <string name="alert_stress_score">stress %1$d</string>
     <string name="alert_stress_title">Signs of stress for a while</string>
     <string name="alert_stress_text">For about an hour your heart rate and its variability have looked stressed. A minute of slow breathing can help.</string>
     <string name="alert_combined_title">Your body may be fighting something</string>
-    <string name="alert_combined_text">Last night your skin temperature was about %1$s °C higher than usual and your heart rate in sleep was raised too. Rest, drink enough, and measure your body temperature if you feel unwell.</string>
+    <string name="alert_combined_text">Last night your skin temperature was about %1$s higher than usual and your heart rate in sleep was raised too. Rest, drink enough, and measure your body temperature if you feel unwell.</string>
     <string name="alert_high_rest_normal_text">While you were resting, your heart rate stayed high for over 10 minutes: up to %1$d bpm, %2$d%% above your usual %3$d bpm.</string>
     <string name="alert_high_sleep_normal_text">While you were asleep, your heart rate stayed high for over 10 minutes: up to %1$d bpm, %2$d%% above your usual %3$d bpm.</string>
     <string name="alert_low_rest_normal_text">While you were resting, your heart rate stayed low for over 10 minutes: down to %1$d bpm, %2$d%% below your usual %3$d bpm.</string>
@@ -226,6 +226,7 @@
     <string name="postural_banner_easing_text">No large rises in the last 14 days. Your report stays here for a while.</string>
     <string name="postural_report_title">After getting up</string>
     <string name="postural_status_pattern">Repeated large rises</string>
+    <string name="postural_status_none">No repeated pattern detected</string>
     <string name="postural_status_easing">Seen less often lately</string>
     <string name="postural_typical">Typical rise within 10 minutes of getting up, from about %1$d to %2$d bpm.</string>
     <string name="postural_none_recent">No large rises in the last 14 days.</string>
@@ -332,6 +333,7 @@
     <string name="bp_dia">DIA</string>
     <string name="bp_pulse_short">Pulse</string>
     <string name="bp_input_error">Check the values: systolic 70–250, diastolic 40–150, systolic above diastolic.</string>
+    <string name="bp_cuff_save_error">Couldn’t save this round. Try again.</string>
     <string name="bp_next_round">Next reading</string>
     <string name="bp_finish">Finish</string>
     <string name="bp_calibration_done">Calibration complete</string>
@@ -517,7 +519,7 @@
     <string name="action_continue">Continue</string>
     <string name="action_skip_for_now">Skip for now</string>
     <string name="open_result_opened">Opened on your watch</string>
-    <string name="open_result_notified">Tap the notification on your watch to continue</string>
+    <string name="open_result_notified">Request sent. Open Heartline on your watch to continue.</string>
     <string name="open_result_no_watch">Watch not connected. Check Bluetooth and that Heartline is installed on the watch.</string>
     <string name="setup_notif_profile_title">Finish your profile</string>
     <string name="setup_notif_profile_text">Your watch needs your profile before it can measure.</string>
@@ -619,8 +621,8 @@
     <string name="bp_drift_how">Measure on your watch, then take a cuff reading right after and compare it here.</string>
     <string name="bp_personal_range">80 %% of your cuff checks were within ±%1$d mmHg.</string>
     <string name="bp_accuracy_learns">Each comparison is also added to your calibration, so the watch learns your range.</string>
-    <string name="alert_bp_high_title">Blood pressure %1$d/%2$d, confirmed</string>
-    <string name="alert_bp_low_title">Low blood pressure %1$d/%2$d, confirmed</string>
+    <string name="alert_bp_high_title">Blood pressure %1$d/%2$d mmHg, confirmed</string>
+    <string name="alert_bp_low_title">Low blood pressure %1$d/%2$d mmHg, confirmed</string>
     <string name="share_format_bp_data">BP data (JSON)</string>
     <string name="bp_accuracy_empty">Right after measuring on your watch, take a cuff reading and enter it here. Heartline shows how close the watch is for you, honestly.</string>
     <string name="bp_accuracy_sys">Systolic difference</string>
@@ -838,8 +840,8 @@
     <string name="weekly_measurements">%1$d measurements</string>
     <string name="weekly_goal_days">check-ins done on %1$d of 7 days</string>
     <string name="weekly_streak">%1$d-day streak</string>
-    <string name="weekly_bp">blood pressure %1$d/%2$d</string>
-    <string name="weekly_bp_change">(%1$+d vs last week)</string>
+    <string name="weekly_bp">blood pressure %1$d/%2$d mmHg</string>
+    <string name="weekly_bp_change">(%1$+d systolic vs last week)</string>
     <string name="weekly_nothing">No measurements this week. A quick check on your watch takes 30 seconds.</string>
     <string name="settings_quick_tiles">Quick Settings tiles</string>
     <string name="settings_quick_tiles_text">Start a measurement on your watch from the notification panel</string>
@@ -932,19 +934,19 @@
 
     <!-- Help & diagnostics -->
     <string name="diag_title">Help &amp; diagnostics</string>
-    <string name="diag_settings_sub">Export logs for a bug report</string>
+    <string name="diag_settings_sub">Manage private diagnostic logs</string>
     <string name="diag_export_logs">Logs and bug reports</string>
-    <string name="diag_settings_on">Diagnostic logs on · export them for a bug report</string>
-    <string name="diag_settings_off">Diagnostic logs off · export or turn them on</string>
+    <string name="diag_settings_on">Diagnostic logs on</string>
+    <string name="diag_settings_off">Diagnostic logs off</string>
     <string name="build_dev">Development build</string>
     <string name="build_beta">Beta</string>
     <string name="diag_intro">Logs help us fix problems. They include measurement values, raw sensor values and device details, but not your name or birth date. They stay on your phone and watch until you save them.</string>
-    <string name="diag_export">Export logs</string>
+    <string name="diag_export">Export private diagnostics</string>
     <string name="diag_step_phone">Collecting the phone\'s logs…</string>
     <string name="diag_step_watch">Asking the watch for its logs…</string>
     <string name="diag_step_watch_part">Receiving the watch\'s log: part %1$d of %2$d (%3$s)</string>
     <string name="diag_step_saving">Saving…</string>
-    <string name="diag_saved">Saved %1$s, with the phone\'s and the watch\'s logs. Attach it to your bug report.</string>
+    <string name="diag_saved">Saved %1$s with both logs. Keep this archive private.</string>
     <string name="diag_watch_unreachable">The watch didn\'t answer, so watch.log only says so. Open Heartline on the watch and export again.</string>
     <string name="diag_watch_missing">%1$d parts of the watch\'s log didn\'t arrive; they\'re marked in watch.log. Keep the watch close to the phone and export again.</string>
     <string name="diag_failed">Couldn\'t save the logs: %1$s</string>
@@ -954,7 +956,7 @@
     <string name="diag_keep_on">On phone and watch · %1$s kept on this phone</string>
     <string name="diag_keep_off">Off: nothing is written to storage</string>
     <string name="diag_delete">Delete logs</string>
-    <string name="diag_report_sub">Open a bug report on GitHub and attach the zip file</string>
+    <string name="diag_report_sub">Open a public issue without personal logs or readings</string>
     <string name="diag_ask_title">Help us fix problems?</string>
     <string name="diag_ask_body">Heartline can keep a diagnostic log on this phone and your watch (compressed, with the sensor values of each measurement: up to 150 MB on the phone, 50 MB on the watch, and what the watch moves to the phone up to 300 MB). It\'s never sent anywhere unless you export it, and you can turn it off any time in Settings → Help &amp; diagnostics.</string>
     <string name="diag_ask_yes">Keep logs</string>

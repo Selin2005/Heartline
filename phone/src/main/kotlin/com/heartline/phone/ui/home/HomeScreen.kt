@@ -16,9 +16,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.heartline.phone.link.WatchLinkUi
 import com.heartline.phone.ui.components.WatchLinkCard
 import com.heartline.shared.sync.PeerProbe
@@ -55,6 +62,10 @@ fun HomeScreen(
     /** A downloaded update waiting to be installed. */
     updateReady: String? = null,
     onUpdates: () -> Unit = {},
+    unread: Int = 0,
+    onAlerts: () -> Unit = {},
+    today: (@Composable () -> Unit)? = null,
+    onMeasure: ((Metric) -> Unit)? = null,
     onInstallUpdate: () -> Unit = onUpdates,
 ) {
     val latest = state.latestEcg
@@ -68,9 +79,26 @@ fun HomeScreen(
         title = homeGreeting(state),
         subtitle = connectedName?.let { stringResource(R.string.home_watch_connected, it) },
         listState = listState,
+        actions = {
+            IconButton(onClick = onAlerts) {
+                BadgedBox(badge = { if (unread > 0) Badge { Text(unread.toString()) } }) {
+                    Icon(Icons.Rounded.Notifications, stringResource(R.string.alerts_title), tint = HeartlineTheme.colors.primary)
+                }
+            }
+        },
     ) {
         if (watchLink != null && watchLink.probe != PeerProbe.REACHABLE) {
             item { WatchLinkCard(watchLink, onRetry = onWatchRetry, onOpenWatch = onOpenWatch, modifier = Modifier.gutter()) }
+        }
+        today?.let { content -> item { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() } } }
+        onMeasure?.let { measure ->
+            item {
+                var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+                com.heartline.phone.ui.components.PillButton(stringResource(R.string.dash_measure_now), { open = true }, Modifier.gutter())
+                if (open) com.heartline.phone.ui.history.ChoiceDialog(
+                    R.string.dash_measure_now, Metric.entries, Metric.HEART_RATE, { it.label }, { open = false },
+                ) { open = false; measure(it) }
+            }
         }
         updateReady?.let { version ->
             item {
@@ -95,6 +123,7 @@ fun HomeScreen(
                 }
             }
         }
+        item { com.heartline.phone.ui.components.SectionHeader(stringResource(R.string.dash_health)) }
         item {
             MetricCard(
                 Metric.ECG,
@@ -179,7 +208,7 @@ private fun TileCard(
 
 @Composable
 private fun SmallCaption(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = HeartlineTheme.colors.onSurfaceVariant, maxLines = 2)
+    Text(text, style = MaterialTheme.typography.bodySmall, color = HeartlineTheme.colors.onSurfaceVariant, maxLines = Int.MAX_VALUE)
 }
 
 /** Samsung Health-style tile: coloured icon, metric name and time, then free content. */
@@ -201,7 +230,7 @@ fun MetricCard(
                     stringResource(metric.label),
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.onBackground,
-                    maxLines = 2,
+                    maxLines = Int.MAX_VALUE,
                     modifier = Modifier.weight(1f).padding(top = 4.dp),
                 )
                 Spacer(Modifier.width(8.dp))

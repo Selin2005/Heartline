@@ -47,7 +47,8 @@ class TileDataTest {
         assertEquals(com.heartline.shared.profile.StressLevel.HIGH, data.stressLevel)
         assertEquals(18, data.hrvMs)
         // 33.4 against the median of the previous readings (33.1).
-        assertEquals("+0.3°", data.temperature)
+        assertEquals("+0.3 °C", data.temperature)
+        assertEquals("+0.5 °F", TileData.from(recent, null, null, fahrenheit = true) { null }.temperature)
     }
 }
 

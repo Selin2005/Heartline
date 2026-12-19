@@ -43,6 +43,7 @@ class DiagnosticsRepository(
     private val sendSettings: suspend (MonitorSettings) -> Unit,
     /** The watch's logs kept here; erased with the rest. */
     private val archive: WatchLogArchive? = null,
+    private val queue: com.heartline.phone.data.ErasureQueue? = null,
 ) {
     data class State(val choice: Boolean?, val betaUser: Boolean, val folder: String?) {
         val enabled: Boolean get() = DiagnosticsPolicy.enabled(choice, betaUser)
@@ -77,9 +78,20 @@ class DiagnosticsRepository(
         }.launchIn(scope)
     }
 
+    suspend fun reset() {
+        current().folder?.let { folder ->
+            runCatching {
+                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(folder), flags)
+            }
+        }
+        context.diagnosticsStore.edit { it.clear() }
+    }
+
     /** The user's answer (Settings switch or the one-time question). */
     suspend fun setChoice(on: Boolean) {
         context.diagnosticsStore.edit { it[Keys.CHOICE] = on }
+        if (!on && queue != null) deleteLogs()
     }
 
     suspend fun rememberFolder(uri: String) {
@@ -88,8 +100,22 @@ class DiagnosticsRepository(
 
     /** Erases the kept logs on both devices (logging continues if it's on). */
     suspend fun deleteLogs() {
+        if (queue != null) {
+            val command = com.heartline.shared.sync.Erasure(
+                java.util.UUID.randomUUID().toString(),
+                com.heartline.shared.sync.EraseScope.LOGS,
+                System.currentTimeMillis(),
+            )
+            withContext(Dispatchers.IO) { queue.remember(command) }
+            queue.retry()
+        } else {
+            remote.delete()
+        }
+        clearLocalLogs()
+    }
+
+    suspend fun clearLocalLogs() = withContext(Dispatchers.IO) {
         HLog.clear()
-        withContext(Dispatchers.IO) { archive?.clear() }
-        remote.delete()
+        archive?.clear()
     }
 }

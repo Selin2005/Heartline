@@ -40,6 +40,7 @@ data class UpdatesUi(
     val download: UpdateDownloadWorker.State? = null,
     /** Every published release from the last check (when the watch's version was published). */
     val releases: List<Release> = emptyList(),
+    val permissionBlocked: Boolean = false,
 ) {
     /**
      * Stable builds don't show the update channel setting; betas and dev builds do. Only the row
@@ -109,7 +110,7 @@ class UpdatesViewModel(
 
     fun setTrack(track: AppVersion.Channel) = viewModelScope.launch {
         repository.setTrack(track)
-        state.update { it.copy(available = null, upToDate = false) }
+        state.update { it.copy(available = null, upToDate = false, permissionBlocked = false) }
         check()
     }
 
@@ -156,6 +157,7 @@ class UpdatesViewModel(
      * finished download isn't stopped by it. Returns whether installing is allowed now.
      */
     private fun askedToAllow(): Boolean {
+        state.update { it.copy(permissionBlocked = false, error = null) }
         if (updater.canInstall()) return true
         waitingForPermission = true
         intents.tryEmit(updater.allowInstallIntent())
@@ -164,9 +166,13 @@ class UpdatesViewModel(
 
     /** The screen is shown again (back from the system setting). */
     fun onResume() {
-        if (waitingForPermission && updater.canInstall()) {
-            waitingForPermission = false
-            install()
-        }
+        if (!waitingForPermission) return
+        waitingForPermission = false
+        if (updater.canInstall()) install() else onPermissionUnavailable()
+    }
+
+    fun onPermissionUnavailable() {
+        waitingForPermission = false
+        state.update { it.copy(permissionBlocked = true) }
     }
 }

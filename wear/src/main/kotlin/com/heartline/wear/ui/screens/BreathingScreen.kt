@@ -83,10 +83,11 @@ fun BreathingScreen(
                 drawCircle(color.copy(alpha = 0.18f), radius = max)
                 drawCircle(color.copy(alpha = 0.55f), radius = max * (0.35f + 0.65f * fill))
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     stringResource(if (Breathing.inhaling(elapsed)) R.string.breathe_in else R.string.breathe_out),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
                     color = WearColors.onSurface,
                 )
                 Text(

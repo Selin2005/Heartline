@@ -70,9 +70,9 @@ object AccentState {
 
 private fun scheme(accent: Color) = ColorScheme(
     primary = accent,
-    onPrimary = Color.White,
+    onPrimary = Color.Black,
     primaryContainer = accent,
-    onPrimaryContainer = Color.White,
+    onPrimaryContainer = Color.Black,
     background = WearColors.background,
     onBackground = WearColors.onSurface,
     onSurface = WearColors.onSurface,
@@ -90,8 +90,8 @@ private val typography = Typography(
     defaultFontFamily = Inter,
 ).let {
     it.copy(
-        displayLarge = style(40, 44, FontWeight.Light),
-        displayMedium = style(34, 38, FontWeight.Light),
+        displayLarge = style(38, 42, FontWeight.Medium),
+        displayMedium = style(33, 37, FontWeight.Medium),
         titleLarge = style(18, 22, FontWeight.SemiBold),
         titleMedium = style(16, 20, FontWeight.SemiBold),
         titleSmall = style(14, 18, FontWeight.SemiBold),

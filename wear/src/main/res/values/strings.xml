@@ -56,7 +56,7 @@
     <string name="last_value">Last: %1$s</string>
 
     <string name="channel_monitor">Heart monitoring</string>
-    <string name="channel_alerts">Heart alerts</string>
+    <string name="channel_alerts">Health alerts</string>
     <string name="monitor_notification_title">Checking your heart rhythm</string>
     <string name="monitor_notification_text">A one-minute rhythm check. This disappears by itself.</string>
     <string name="alert_irn_title">Irregular rhythm</string>
@@ -73,7 +73,7 @@
     <string name="alert_spo2_nights_title">Lower blood oxygen in sleep</string>
     <string name="alert_spo2_nights_text">Your blood oxygen in sleep has been lower than usual. This can come with an illness, high altitude or breathing problems in sleep. Talk to a doctor if it continues.</string>
     <string name="alert_temp_title">Warmer nights than usual</string>
-    <string name="alert_temp_text">Your skin temperature in sleep has been about %1$s °C higher than usual for two nights. Rest, and if you feel unwell, measure your body temperature with a thermometer.</string>
+    <string name="alert_temp_text">Your skin temperature in sleep has been about %1$s higher than usual for two nights. Rest, and if you feel unwell, measure your body temperature with a thermometer.</string>
     <string name="alert_stress_title">Signs of stress for a while</string>
     <string name="alert_stress_text">For about an hour your heart rate and its variability have looked stressed. A minute of slow breathing can help.</string>
     <string name="alert_breathe">Breathe for a minute</string>
@@ -83,7 +83,7 @@
     <string name="breathe_measure">Measure stress</string>
     <string name="breathe_close">Close</string>
     <string name="alert_combined_title">Your body may be fighting something</string>
-    <string name="alert_combined_text">Last night your skin temperature was about %1$s °C higher than usual and your heart rate in sleep was raised too. Rest, drink enough, and measure your body temperature if you feel unwell.</string>
+    <string name="alert_combined_text">Last night your skin temperature was about %1$s higher than usual and your heart rate in sleep was raised too. Rest, drink enough, and measure your body temperature if you feel unwell.</string>
     <string name="alert_high_rest_normal_text">While you were resting, your heart rate stayed high for over 10 minutes: up to %1$d bpm, %2$d%% above your usual %3$d bpm.</string>
     <string name="alert_high_sleep_normal_text">While you were asleep, your heart rate stayed high for over 10 minutes: up to %1$d bpm, %2$d%% above your usual %3$d bpm.</string>
     <string name="alert_low_rest_normal_text">While you were resting, your heart rate stayed low for over 10 minutes: down to %1$d bpm, %2$d%% below your usual %3$d bpm.</string>

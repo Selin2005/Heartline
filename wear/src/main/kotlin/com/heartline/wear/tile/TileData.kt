@@ -7,6 +7,7 @@ import com.heartline.shared.bp.BpCategory
 import com.heartline.shared.model.EcgResult
 import com.heartline.shared.model.RecordMeta
 import com.heartline.shared.model.RecordSummary
+import com.heartline.shared.model.Temperature
 import com.heartline.shared.profile.StressIndex
 import com.heartline.shared.profile.StressLevel
 import com.heartline.shared.profile.TemperatureBaseline
@@ -15,7 +16,6 @@ import com.heartline.wear.ui.LauncherViewModel
 import com.heartline.shared.model.Metric
 import java.time.Instant
 import java.time.ZoneId
-import java.util.Locale
 
 /** What the tiles and complications show; built from local history so they work without the phone. */
 data class TileData(
@@ -32,7 +32,7 @@ data class TileData(
     val stressScore: Int? = null,
     val stressLevel: StressLevel? = null,
     val hrvMs: Int? = null,
-    /** Skin temperature: change from the user's baseline when known, else the reading (°C). */
+    /** Skin temperature: change from the user's baseline when known, else the reading, in the selected unit. */
     val temperature: String? = null,
     /** Today's hourly heart-rate ranges up to now, oldest first (up to 12 hours; null = no reading). */
     val heartHours: List<IntRange?> = emptyList(),
@@ -64,6 +64,7 @@ data class TileData(
             nowMs: Long = System.currentTimeMillis(),
             zone: ZoneId = ZoneId.systemDefault(),
             name: String? = null,
+            fahrenheit: Boolean = false,
             ecgLabel: (RecordSummary.Ecg) -> String?,
         ): TileData {
             val now = Instant.ofEpochMilli(nowMs).atZone(zone)
@@ -77,19 +78,19 @@ data class TileData(
             val stress = recent.firstNotNullOfOrNull { it.summary as? RecordSummary.Stress }
             val temps = recent.mapNotNull { (it.summary as? RecordSummary.SkinTemperature)?.skinCelsius }
             val temperature = temps.firstOrNull()?.let { latest ->
-                TemperatureBaseline.deviation(latest, temps.drop(1))?.let { String.format(Locale.US, "%+.1f°", it) }
-                    ?: String.format(Locale.US, "%.1f°", latest)
+                TemperatureBaseline.deviation(latest, temps.drop(1))?.let { Temperature.format(it.toDouble(), fahrenheit, delta = true) }
+                    ?: Temperature.format(latest.toDouble(), fahrenheit)
             }
             return TileData(
                 heartRate = heart?.bpm ?: heartRate,
                 lastEcg = ecg?.let { ecgLabel(it.summary as RecordSummary.Ecg) },
-                lastBp = bp?.let(LauncherViewModel::lastValue),
+                lastBp = bp?.let { LauncherViewModel.lastValue(it) },
                 bpDaysLeft = bpDaysLeft,
                 heartMin = heart?.min,
                 heartMax = heart?.max,
                 ecgResult = (ecg?.summary as? RecordSummary.Ecg)?.result,
                 ecgAtMs = ecg?.startedAtMs,
-                bpCategory = bpSummary?.let { BpCategory.of(it.systolic, it.diastolic) },
+                bpCategory = bpSummary?.takeUnless(LauncherViewModel::needsReview)?.let { BpCategory.of(it.systolic, it.diastolic) },
                 spo2 = spo2?.percent,
                 stressScore = stress?.score,
                 stressLevel = stress?.let { StressIndex.level(it.score) },

@@ -21,6 +21,8 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.time.Duration
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 
@@ -33,30 +35,40 @@ object Reminders {
     /** Friday at 19:00, local time. */
     val WEEKLY_AT: LocalTime = LocalTime.of(19, 0)
 
+    @Synchronized
     fun sync(context: Context, settings: MonitorSettings) {
+        val prefs = context.getSharedPreferences("reminder_schedule", Context.MODE_PRIVATE)
+        val zone = ZoneId.systemDefault().id
+        val changedZone = prefs.getString("zone", null) != zone
+        val minute = settings.dailyReminderMinute
+        val changedTime = changedZone || prefs.getInt("minute", -1) != minute
         val work = WorkManager.getInstance(context)
         if (settings.calibrationReminder) {
             work.enqueueUniquePeriodicWork(CALIBRATION, ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<CalibrationReminderWorker>(1, TimeUnit.DAYS).build())
         } else {
             work.cancelUniqueWork(CALIBRATION)
         }
-        if (settings.dailyReminder) scheduleDaily(context, settings.dailyReminderMinute) else work.cancelUniqueWork(DAILY)
-        if (settings.weeklySummary) scheduleWeekly(context) else work.cancelUniqueWork(WEEKLY)
+        if (settings.dailyReminder) scheduleDaily(context, minute, if (changedTime) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP) else work.cancelUniqueWork(DAILY)
+        if (settings.weeklySummary) scheduleWeekly(context, if (changedZone) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP) else work.cancelUniqueWork(WEEKLY)
+        prefs.edit().putString("zone", zone).putInt("minute", minute).apply()
     }
 
     /** One-shot at the next Friday evening; the worker re-arms itself for the week after. */
-    fun scheduleWeekly(context: Context, now: LocalDateTime = LocalDateTime.now()) {
+    fun scheduleWeekly(context: Context, policy: ExistingWorkPolicy) {
         WorkManager.getInstance(context).enqueueUniqueWork(
             WEEKLY,
-            ExistingWorkPolicy.REPLACE,
-            OneTimeWorkRequestBuilder<WeeklySummaryWorker>().setInitialDelay(delayUntilWeekly(now).toMillis(), TimeUnit.MILLISECONDS).build(),
+            policy,
+            OneTimeWorkRequestBuilder<WeeklySummaryWorker>().setInitialDelay(delayUntilWeekly(ZonedDateTime.now()).toMillis(), TimeUnit.MILLISECONDS).build(),
         )
     }
 
-    fun delayUntilWeekly(now: LocalDateTime): Duration {
+    fun delayUntilWeekly(now: LocalDateTime): Duration =
+        delayUntilWeekly(now.atZone(ZoneId.systemDefault()))
+
+    fun delayUntilWeekly(now: ZonedDateTime): Duration {
         var next = now.toLocalDate().with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.FRIDAY)).atTime(WEEKLY_AT)
-        if (!next.isAfter(now)) next = next.plusWeeks(1)
-        return Duration.between(now, next)
+        if (!next.atZone(now.zone).isAfter(now)) next = next.plusWeeks(1)
+        return Duration.between(now, next.atZone(now.zone))
     }
 
     /** "Your week, Sara" and "12 measurements · check-ins done on 5 of 7 days · blood pressure 119/77 (−2 vs last week)". */
@@ -76,18 +88,21 @@ object Reminders {
     }
 
     /** One-shot at the next occurrence of [minuteOfDay]; the worker re-arms itself for the next day. */
-    fun scheduleDaily(context: Context, minuteOfDay: Int, now: LocalDateTime = LocalDateTime.now()) {
+    fun scheduleDaily(context: Context, minuteOfDay: Int, policy: ExistingWorkPolicy) {
         WorkManager.getInstance(context).enqueueUniqueWork(
             DAILY,
-            ExistingWorkPolicy.REPLACE,
-            OneTimeWorkRequestBuilder<DailyReminderWorker>().setInitialDelay(delayUntil(minuteOfDay, now).toMillis(), TimeUnit.MILLISECONDS).build(),
+            policy,
+            OneTimeWorkRequestBuilder<DailyReminderWorker>().setInitialDelay(delayUntil(minuteOfDay, ZonedDateTime.now()).toMillis(), TimeUnit.MILLISECONDS).build(),
         )
     }
 
-    fun delayUntil(minuteOfDay: Int, now: LocalDateTime): Duration {
+    fun delayUntil(minuteOfDay: Int, now: LocalDateTime): Duration =
+        delayUntil(minuteOfDay, now.atZone(ZoneId.systemDefault()))
+
+    fun delayUntil(minuteOfDay: Int, now: ZonedDateTime): Duration {
         var next = now.toLocalDate().atTime(LocalTime.of(minuteOfDay / 60, minuteOfDay % 60))
-        if (!next.isAfter(now)) next = next.plusDays(1)
-        return Duration.between(now, next)
+        if (!next.atZone(now.zone).isAfter(now)) next = next.plusDays(1)
+        return Duration.between(now, next.atZone(now.zone))
     }
 
     /** Remind when 3 or fewer days are left (not after expiry: then the watch asks directly). */
@@ -98,10 +113,12 @@ object Reminders {
 class CalibrationReminderWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params),
     KoinComponent {
+    private val settings: SettingsRepository by inject()
     private val bp: BpRepository by inject()
     private val notifier: PhoneNotifier by inject()
 
     override suspend fun doWork(): Result {
+        if (!settings.current().calibrationReminder) return Result.success()
         val calibration = bp.calibration.first()
         val now = System.currentTimeMillis()
         if (Reminders.calibrationDue(calibration, now)) notifier.calibrationReminder(calibration!!.daysLeft(now))
@@ -112,14 +129,21 @@ class CalibrationReminderWorker(context: Context, params: WorkerParameters) :
 class DailyReminderWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params),
     KoinComponent {
+    private val records: com.heartline.phone.data.RecordRepository by inject()
     private val settings: SettingsRepository by inject()
     private val notifier: PhoneNotifier by inject()
 
     override suspend fun doWork(): Result {
         val current = settings.current()
         if (current.dailyReminder) {
-            notifier.dailyReminder()
-            Reminders.scheduleDaily(applicationContext, current.dailyReminderMinute)
+            val zone = ZoneId.systemDefault()
+            val today = java.time.LocalDate.now(zone)
+            val done = records.observeRange(
+                today.atStartOfDay(zone).toInstant().toEpochMilli(),
+                today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
+            ).first().map { it.entity.kind.metric }.toSet()
+            if (!com.heartline.shared.profile.DailyGoal.complete(done, current.dailyGoal)) notifier.dailyReminder()
+            Reminders.scheduleDaily(applicationContext, current.dailyReminderMinute, ExistingWorkPolicy.APPEND_OR_REPLACE)
         }
         HLog.i("Heartline/Reminder", "daily reminder fired (enabled=${current.dailyReminder})")
         return Result.success()
@@ -145,7 +169,7 @@ class WeeklySummaryWorker(context: Context, params: WorkerParameters) :
         val name = profiles.profile.first()?.displayName?.takeIf { it.isNotBlank() }
         val (title, text) = Reminders.weeklyText(applicationContext, week, name)
         notifier.weeklySummary(title, text)
-        Reminders.scheduleWeekly(applicationContext, LocalDateTime.now().plusMinutes(1))
+        Reminders.scheduleWeekly(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
         HLog.i("Heartline/Reminder", "weekly summary: ${week.measurements} measurements")
         return Result.success()
     }

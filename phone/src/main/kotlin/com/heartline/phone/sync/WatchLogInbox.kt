@@ -20,9 +20,11 @@ class WatchLogInbox(
     private val archive: WatchLogArchive,
     private val idleMs: Long = IDLE_MS,
     private val ackRetryMs: Long = ACK_RETRY_MS,
+    private val canStore: () -> Boolean = { true },
     private val ack: suspend (ArchiveAck) -> Boolean
 ) {
     suspend fun receive(type: String, name: String, input: InputStream) {
+        if (!canStore()) return
         val watched = IdleTimeoutInputStream(input, idleMs)
         val size = runCatching { withContext(Dispatchers.IO) { archive.receive(type, name, watched) } }
             .onFailure { HLog.w(TAG, "watch log $type/$name not stored${if (watched.timedOut) " (stream stalled)" else ""}", it) }

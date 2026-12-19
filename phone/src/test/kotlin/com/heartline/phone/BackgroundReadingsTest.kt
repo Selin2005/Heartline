@@ -46,6 +46,23 @@ class BackgroundReadingsTest {
     }
 
     @Test
+    fun temperaturePreferenceKeepsHomeHistoryAndWidgetsInTheSameUnit() {
+        val temp = TempSampleEntity(at(4), 35f, 30f, HrContext.SLEEP, true)
+        val background = BackgroundLatest(temp = temp)
+        val tile = BackgroundReadings.tile(Metric.SKIN_TEMPERATURE, background, 0, formatter, fahrenheit = true)
+        val row = BackgroundReadings.tempDays(listOf(temp), formatter, zone, fahrenheit = true).single()
+        val widget = com.heartline.phone.widget.WidgetSnapshots.build(
+            emptyMap(), emptyList(), null, formatter, at(5), zone, background, fahrenheit = true,
+        ).temperature
+        assertEquals("95.0", tile?.value)
+        assertEquals("°F", tile?.unit)
+        assertEquals(tile?.value, row.value)
+        assertEquals(tile?.unit, row.unit)
+        assertEquals(tile?.value, widget?.value)
+        assertEquals(tile?.unit, widget?.unit)
+    }
+
+    @Test
     fun aStretchOfReadingsIsOneHistoryRowWithItsReadings() {
         val temps = listOf(
             TempSampleEntity(at(2), 33.0f, 33f, HrContext.SLEEP, true),

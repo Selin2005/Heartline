@@ -3,6 +3,8 @@
 
 package com.heartline.wear.ui.screens
 
+import com.heartline.shared.model.Temperature
+import com.heartline.wear.ui.components.LocalFahrenheit
 import com.heartline.wear.ui.components.CenteredValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -164,7 +166,13 @@ fun FromPhoneLabel(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun QuickResultScreen(metric: Metric, summary: RecordSummary, onDone: () -> Unit = {}) {
+fun QuickResultScreen(
+    metric: Metric,
+    summary: RecordSummary,
+    onDone: () -> Unit = {},
+    onRetry: (() -> Unit)? = null,
+    onBreathe: (() -> Unit)? = null,
+) {
     val small = isSmallRound()
     val good = (summary is RecordSummary.Spo2 && summary.percent >= 95 && !summary.lowConfidence) ||
         (summary is RecordSummary.Stress && StressIndex.level(summary.score) == StressLevel.LOW)
@@ -174,14 +182,23 @@ fun QuickResultScreen(metric: Metric, summary: RecordSummary, onDone: () -> Unit
         when (summary) {
             is RecordSummary.Spo2 -> {
                 BigValue("${summary.percent}", "%")
+                if (summary.lowConfidence) WatchNote(stringResource(R.string.spo2_low_confidence), true)
                 summary.heartRate?.let { Detail(stringResource(R.string.bp_pulse, it)) }
-                if (summary.lowConfidence) Detail(stringResource(R.string.spo2_low_confidence))
-                com.heartline.wear.ui.components.BaselineNote(Metric.SPO2, summary.percent.toFloat())
+                if (!summary.lowConfidence) com.heartline.wear.ui.components.BaselineNote(Metric.SPO2, summary.percent.toFloat())
+                if (summary.lowConfidence || summary.percent < 95) {
+                    onRetry?.let { WatchAction(stringResource(R.string.bp_measure_again), it) }
+                }
                 if (summary.percent >= 95 && !summary.lowConfidence) PersonalNote(GoodResult.SPO2)
             }
             is RecordSummary.SkinTemperature -> {
-                BigValue("%.1f".format(summary.skinCelsius), "°C")
-                summary.ambientCelsius?.let { Detail(stringResource(R.string.temp_ambient, "%.1f".format(it))) }
+                val fahrenheit = LocalFahrenheit.current
+                Text(
+                    Temperature.format(summary.skinCelsius.toDouble(), fahrenheit),
+                    style = if (small) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayMedium,
+                )
+                summary.ambientCelsius?.let {
+                    Detail(stringResource(R.string.watch_temp_ambient, Temperature.format(it.toDouble(), fahrenheit)))
+                }
             }
             is RecordSummary.BodyComposition -> {
                 BigValue("%.1f".format(summary.bodyFatPercent), "%")
@@ -191,13 +208,15 @@ fun QuickResultScreen(metric: Metric, summary: RecordSummary, onDone: () -> Unit
             is RecordSummary.Stress -> {
                 val level = StressIndex.level(summary.score)
                 Text(
-                    stringResource(level.label),
-                    style = if (small) MaterialTheme.typography.displayMedium else MaterialTheme.typography.displayLarge,
+                    stringResource(R.string.watch_stress_score, summary.score, stringResource(level.label)),
+                    style = if (small) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
                 )
                 StressBar(summary.score, Modifier.fillMaxWidth(0.8f).padding(top = 6.dp).height(10.dp))
                 summary.rmssdMs?.let { Detail(stringResource(R.string.stress_hrv, it.toInt())) }
                 com.heartline.wear.ui.components.BaselineNote(Metric.STRESS, summary.score.toFloat())
                 if (level == StressLevel.LOW) PersonalNote(GoodResult.CALM)
+                onBreathe?.let { WatchAction(stringResource(R.string.alert_breathe), it) }
             }
             else -> Unit
         }

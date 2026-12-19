@@ -41,7 +41,6 @@ import com.heartline.phone.ui.diagnostics.DiagnosticsQuestion
 import com.heartline.phone.ui.diagnostics.DiagnosticsScreen
 import com.heartline.phone.ui.diagnostics.rememberLogFolderPicker
 import com.heartline.phone.update.UpdatesViewModel
-import com.heartline.phone.ui.heart.AlertsScreen
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -73,7 +72,6 @@ import androidx.compose.ui.platform.LocalContext
 import com.heartline.phone.ui.ecg.DeleteRecordingDialog
 import com.heartline.phone.ui.ecg.SymptomsSheetContent
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
@@ -103,7 +101,16 @@ import com.heartline.phone.ui.share.ShareFormat
 import com.heartline.phone.ui.share.ShareRequest
 import com.heartline.phone.ui.share.rememberShareSheet
 import com.heartline.phone.ui.ecg.EcgDetailScreen
-import com.heartline.phone.ui.ecg.EcgHistoryScreen
+import androidx.compose.material.icons.rounded.Insights
+import com.heartline.phone.ui.history.HistoryRoute
+import com.heartline.phone.ui.history.RecordRoute
+import com.heartline.phone.ui.history.ReportsRoute
+import com.heartline.phone.ui.history.TodayCard
+import com.heartline.phone.ui.heart.AlertDetails
+import com.heartline.phone.ui.heart.metric
+import com.heartline.phone.ui.settings.SettingsPage
+import com.heartline.phone.data.RecordRepository
+import com.heartline.shared.sync.PhoneSyncEngine
 import com.heartline.phone.ui.ecg.EcgHomeScreen
 import com.heartline.phone.ui.home.HomeScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -119,6 +126,20 @@ import com.heartline.phone.ui.theme.HeartlineTheme
 object Routes {
     const val HOME = "home"
     const val HISTORY = "history"
+    const val REPORTS = "reports"
+    const val WEEK = "reports/{day}"
+    const val HISTORY_FOR = "history/{kind}"
+    const val REPORT_FOR = "report/{kind}"
+    const val RECORD = "record/{id}"
+    const val ALERT = "alerts/{id}"
+    const val NOTIFICATIONS = "settings/notifications"
+
+    fun overview(metric: Metric) = when (metric) {
+        Metric.ECG -> ECG
+        Metric.HEART_RATE -> HEART_RATE
+        Metric.BLOOD_PRESSURE -> BLOOD_PRESSURE
+        else -> metric(metric)
+    }
     const val SETTINGS = "settings"
     const val MONITORING_SETUP = "monitoring_setup"
     const val ECG = "ecg"
@@ -156,6 +177,7 @@ private data class Tab(val route: String, val label: Int, val icon: ImageVector)
 private val tabs = listOf(
     Tab(Routes.HOME, R.string.tab_home, Icons.Rounded.Home),
     Tab(Routes.HISTORY, R.string.tab_history, Icons.Rounded.History),
+    Tab(Routes.REPORTS, R.string.tab_reports, Icons.Rounded.Insights),
     Tab(Routes.SETTINGS, R.string.tab_settings, Icons.Rounded.Settings),
 )
 
@@ -163,33 +185,25 @@ private val tabs = listOf(
 @Composable
 fun HeartlineApp(
     navController: NavHostController = rememberNavController(),
-    openAlerts: Boolean = false,
     deepLink: String? = null,
     onDeepLinkHandled: () -> Unit = {},
 ) {
-    LaunchedEffect(openAlerts) { if (openAlerts) navController.navigate(Routes.ALERTS) }
+    val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val session = koinInject<com.heartline.phone.measure.MeasureSessionManager>()
     LaunchedEffect(deepLink) {
         val link = EntryLinks.parse(deepLink ?: return@LaunchedEffect)
-        val target = when (link.route) {
-            PhoneRoutes.PROFILE -> Routes.PROFILE
-            PhoneRoutes.BP_CALIBRATION -> Routes.BP_CALIBRATION
-            PhoneRoutes.DEV_MODE_HELP -> Routes.DEV_MODE_HELP
-            PhoneRoutes.SETTINGS -> Routes.SETTINGS
-            Routes.UPDATES, PhoneNotifier.UPDATES_INSTALL_ROUTE -> link.route
-            // Home-screen widgets open their metric.
-            Routes.HEART_RATE, Routes.ECG, Routes.BLOOD_PRESSURE -> link.route
-            // The notice of rises after getting up opens their report.
-            Routes.POSTURAL -> link.route
-            else -> link.route.takeIf { it.startsWith("metric/") && Metric.entries.any { m -> it == Routes.metric(m) } }
-                // Quick Settings tiles and widgets measure from the phone.
-                ?: link.route.takeIf { Metric.entries.any { m -> m.measuresOnPhone && it == Routes.measure(m) } }
-                ?: Routes.HOME
+        val target = inboundRoute(link.route)
+        if (navController.currentDestination?.route in listOf(Routes.MEASURE, Routes.BP_CALIBRATION) && session.state.value?.active == true) {
+            onDeepLinkHandled()
+            snackbar.showSnackbar(context.getString(R.string.dash_resume))
+            return@LaunchedEffect
         }
         when {
-            target == Routes.HOME || target == Routes.SETTINGS -> navController.navigateTab(target)
+            tabs.any { it.route == target } -> navController.navigateTab(target)
             // From a widget, Quick Settings or a notification the screen stands alone: Back returns
             // to wherever the user was (the home screen), not to the app's home.
-            link.external -> navController.navigate(target) {
+            link.external && navController.currentDestination?.route == Routes.HOME -> navController.navigate(target) {
                 popUpTo(navController.graph.id) { inclusive = true }
                 launchSingleTop = true
             }
@@ -197,21 +211,8 @@ fun HeartlineApp(
         }
         onDeepLinkHandled()
     }
-    WhatsNewAfterUpdate(BuildConfig.VERSION_NAME, onAllNotes = { navController.navigate(Routes.doc(BundledDoc.CHANGELOG)) })
-    // Stable users are asked once whether to keep diagnostic logs (beta users have them on).
-    val diagnostics: DiagnosticsViewModel = koinViewModel()
-    val diagnosticsUi by diagnostics.ui.collectAsStateWithLifecycle()
-    var askedNow by rememberSaveable { mutableStateOf(false) }
-    if (diagnosticsUi.shouldAsk && !askedNow) {
-        DiagnosticsQuestion { keep ->
-            askedNow = true
-            diagnostics.setEnabled(keep)
-        }
-    }
     // One opener for every "Measure on watch" button, with a snackbar saying what happened.
     val opener: OpenOnWatchViewModel = koinViewModel()
-    val snackbar = remember { SnackbarHostState() }
-    val context = LocalContext.current
     LaunchedEffect(opener) {
         opener.events.collect { result ->
             val text = when (result) {
@@ -232,6 +233,48 @@ fun HeartlineApp(
     // A screen opened on its own (from a widget…) has nothing under it: Back leaves the app.
     val standalone = backStack != null && navController.previousBackStackEntry == null && tabs.none { it.route == route }
     val goBack: () -> Unit = { if (navController.previousBackStackEntry == null) activity?.finish() else navController.popBackStack() }
+    val scope = rememberCoroutineScope()
+    val sync: PhoneSyncEngine = koinInject()
+    val settings: com.heartline.phone.data.SettingsRepository = koinInject()
+    val preferences by settings.monitor.collectAsStateWithLifecycle(null)
+    val fahrenheit = preferences?.temperatureFahrenheit == true
+    val historyFor: (Metric?) -> Unit = { metric ->
+        if (metric == null) navController.navigateTab(Routes.HISTORY) else navController.navigate("history/${metric.name}")
+    }
+    val reportsFor: (Metric?) -> Unit = { metric ->
+        if (metric == null) navController.navigateTab(Routes.REPORTS) else navController.navigate("report/${metric.name}")
+    }
+    val showRecord: (Metric, String) -> Unit = { metric, id ->
+        navController.navigate(if (metric == Metric.ECG) Routes.ecgDetail(id) else "record/$id")
+    }
+    val measure: (Metric) -> Unit = { metric ->
+        when (metric) {
+            Metric.ECG -> openOnWatch(WatchRoutes.ECG)
+            Metric.BODY_COMPOSITION -> openOnWatch(WatchRoutes.quick(metric))
+            else -> navController.navigate(Routes.measure(metric))
+        }
+    }
+
+    if (backStack != null && route == Routes.HOME && deepLink == null) {
+        var checked by rememberSaveable { mutableStateOf(false) }
+        if (!checked) {
+            WhatsNewAfterUpdate(
+                BuildConfig.VERSION_NAME,
+                onAllNotes = { navController.navigate(Routes.doc(BundledDoc.CHANGELOG)) },
+                onChecked = { checked = true },
+            )
+        } else {
+            val diagnostics: DiagnosticsViewModel = koinViewModel()
+            val diagnosticsUi by diagnostics.ui.collectAsStateWithLifecycle()
+            var asked by rememberSaveable { mutableStateOf(false) }
+            if (diagnosticsUi.shouldAsk && !asked) {
+                DiagnosticsQuestion { keep ->
+                    asked = true
+                    diagnostics.setEnabled(keep)
+                }
+            }
+        }
+    }
     BackHandler(enabled = standalone) { activity?.finish() }
     val openHome: () -> Unit = {
         navController.navigate(Routes.HOME) {
@@ -260,8 +303,17 @@ fun HeartlineApp(
                         onPauseOrDispose {}
                     }
                     val updatePrefs by koinInject<com.heartline.phone.update.UpdateRepository>().prefs.collectAsStateWithLifecycle(null)
+                    val alertsVm: AlertsViewModel = koinViewModel()
+                    val alerts by alertsVm.alerts.collectAsStateWithLifecycle()
                     HomeScreen(
                         state,
+                        unread = alerts.count { !it.read },
+                        onAlerts = { navController.navigate(Routes.ALERTS) },
+                        today = {
+                            TodayCard(onMeasure = measure, onReports = { reportsFor(null) })
+                            NotificationOptIn { navController.navigate(Routes.NOTIFICATIONS) }
+                        },
+                        onMeasure = measure,
                         versionMismatch = updatePrefs?.watchVersion?.takeIf { it != BuildConfig.VERSION_NAME }?.let { it to BuildConfig.VERSION_NAME },
                         updateReady = updatePrefs?.ready?.version?.takeIf { it != BuildConfig.VERSION_NAME },
                         onUpdates = { navController.navigate(Routes.UPDATES) },
@@ -270,22 +322,56 @@ fun HeartlineApp(
                         onWatchRetry = linkVm::refresh,
                         onOpenWatch = linkVm::openWatchApp,
                         onOpenEcg = { navController.navigate(Routes.ECG) },
-                        onOpenMetric = {
-                            when (it) {
-                                Metric.HEART_RATE -> navController.navigate(Routes.HEART_RATE)
-                                Metric.BLOOD_PRESSURE -> navController.navigate(Routes.BLOOD_PRESSURE)
-                                Metric.ECG -> navController.navigate(Routes.ECG)
-                                else -> navController.navigate(Routes.metric(it))
+                        onOpenMetric = { navController.navigate(Routes.overview(it)) },
+                    )
+                }
+                listOf(Routes.HISTORY, Routes.HISTORY_FOR, Routes.ALERTS).forEach { path ->
+                    composable(path) { entry ->
+                        val metric = entry.arguments?.getString("kind")?.let(Metric::valueOf)
+                        val alertsVm: AlertsViewModel = koinViewModel()
+                        HistoryRoute(
+                            onOpenRecord = showRecord,
+                            onReports = reportsFor,
+                            onOpenAlert = { navController.navigate("alerts/${android.net.Uri.encode(it)}") },
+                            onMarkAllAlerts = { alertsVm.markRead() },
+                            alertsOnly = path == Routes.ALERTS,
+                            metric = metric,
+                            onBack = goBack.takeIf { metric != null || path == Routes.ALERTS },
+                        )
+                    }
+                }
+                listOf(Routes.REPORTS, Routes.REPORT_FOR, Routes.WEEK).forEach { path ->
+                    composable(path) { entry ->
+                        ReportsRoute(
+                            share = share,
+                            onHistory = historyFor,
+                            onOpenPostural = { navController.navigate(Routes.POSTURAL) },
+                            metric = entry.arguments?.getString("kind")?.let(Metric::valueOf),
+                            weekEnd = entry.arguments?.getString("day")?.toLongOrNull(),
+                            onBack = goBack.takeUnless { path == Routes.REPORTS },
+                        )
+                    }
+                }
+                composable(Routes.RECORD) { entry ->
+                    RecordRoute(
+                        id = entry.arguments?.getString("id").orEmpty(),
+                        onBack = goBack,
+                        share = share,
+                        onMetric = { navController.navigate(Routes.overview(it)) },
+                        onDelete = { id ->
+                            scope.launch {
+                                try {
+                                    sync.requestDelete(id)
+                                    if (navController.currentBackStackEntry == entry) goBack()
+                                } catch (e: java.io.IOException) {
+                                    snackbar.showSnackbar(context.getString(R.string.dash_unavailable))
+                                }
                             }
                         },
                     )
                 }
-                composable(Routes.HISTORY) {
-                    val vm: EcgListViewModel = koinViewModel()
-                    val state by vm.state.collectAsStateWithLifecycle()
-                    EcgHistoryScreen(state, onOpenRecord = { navController.navigate(Routes.ecgDetail(it)) })
-                }
-                composable(Routes.SETTINGS) {
+                listOf(Routes.SETTINGS, Routes.NOTIFICATIONS).forEach { page ->
+                composable(page) {
                     val vm: SettingsViewModel = koinViewModel()
                     val context = LocalContext.current
                     val exporter: DataExporter = koinInject()
@@ -305,6 +391,12 @@ fun HeartlineApp(
                     SettingsScreen(
                         monitor,
                         versionName = BuildConfig.VERSION_NAME,
+                        watchLink = link,
+                        onOpenWatch = { openOnWatch("") },
+                        onDevModeHelp = { navController.navigate(Routes.DEV_MODE_HELP) },
+                        onOpenAlerts = { navController.navigate(Routes.ALERTS) },
+                        initialPage = if (page == Routes.NOTIFICATIONS) SettingsPage.NOTIFICATIONS else SettingsPage.MAIN,
+                        onExitPage = goBack.takeIf { page == Routes.NOTIFICATIONS },
                         watchConnected = link?.let { it.probe == com.heartline.shared.sync.PeerProbe.REACHABLE },
                         onChange = vm::change,
                         onDeleteAll = { vm.deleteAll() },
@@ -342,6 +434,7 @@ fun HeartlineApp(
                         },
                     )
                 }
+                }
                 composable(Routes.MONITORING_SETUP) {
                     com.heartline.phone.ui.onboarding.MonitoringSetupRoute(onDone = goBack, onBack = goBack)
                 }
@@ -353,7 +446,7 @@ fun HeartlineApp(
                         onRecordOnWatch = { openOnWatch(WatchRoutes.ECG) },
                         onBack = goBack,
                         onOpenRecord = { navController.navigate(Routes.ecgDetail(it)) },
-                        onViewAll = { navController.navigateTab(Routes.HISTORY) },
+                        onViewAll = { historyFor(Metric.ECG) },
                     )
                 }
                 composable(Routes.HEART_RATE) {
@@ -362,13 +455,13 @@ fun HeartlineApp(
                     HeartRateScreen(
                         state,
                         onBack = goBack,
-                        onOpenAlerts = { navController.navigate(Routes.ALERTS) },
                         onOpenPostural = { navController.navigate(Routes.POSTURAL) },
                         onMeasureOnWatch = { navController.navigate(Routes.measure(Metric.HEART_RATE)) },
-                        onShare = {
+                        onHistory = { historyFor(Metric.HEART_RATE) },
+                        onShare = { period, activity ->
                             share(
                                 ShareRequest("HeartRate", text = { prompt, person ->
-                                    ResultSummary.heartRate(context.resources, state, person, prompt)
+                                    ResultSummary.heartRate(context.resources, state, person, prompt, period, activity)
                                 }),
                             )
                         },
@@ -383,6 +476,8 @@ fun HeartlineApp(
                         onCalibrate = { navController.navigate(Routes.BP_CALIBRATION) },
                         onMeasureOnWatch = { navController.navigate(Routes.measure(Metric.BLOOD_PRESSURE)) },
                         onValidate = vm::validateLatest,
+                        onHistory = { historyFor(Metric.BLOOD_PRESSURE) },
+                        onReading = { showRecord(Metric.BLOOD_PRESSURE, it) },
                         onProfileChange = vm::saveProfile,
                         onShare = {
                             share(
@@ -425,11 +520,11 @@ fun HeartlineApp(
                     if (metric == Metric.BODY_COMPOSITION) {
                         val vm: BodyCompositionViewModel = koinViewModel()
                         val state by vm.state.collectAsStateWithLifecycle()
-                        BodyCompositionScreen(state, onBack = goBack, onMeasureOnWatch = { openOnWatch(WatchRoutes.quick(metric)) })
+                        BodyCompositionScreen(state, onBack = goBack, onHistory = { historyFor(metric) }, onReports = { reportsFor(metric) }, onMeasureOnWatch = { openOnWatch(WatchRoutes.quick(metric)) })
                     } else {
                         val vm: MetricDetailViewModel = koinViewModel(key = metric.name) { parametersOf(metric) }
                         val state by vm.state.collectAsStateWithLifecycle()
-                        MetricDetailScreen(state, onBack = goBack, onMeasureOnWatch = { navController.navigate(Routes.measure(metric)) })
+                        MetricDetailScreen(state, onBack = goBack, onHistory = { historyFor(metric) }, onReports = { reportsFor(metric) }, onMeasureOnWatch = { navController.navigate(Routes.measure(metric)) })
                     }
                 }
                 composable(Routes.MEASURE) { entry ->
@@ -441,20 +536,32 @@ fun HeartlineApp(
                     var started by rememberSaveable { mutableStateOf(false) }
                     LaunchedEffect(Unit) {
                         if (!started) {
-                            started = true
                             manager.start(metric)
+                            started = true
                         }
                     }
-                    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { manager.dismiss() } }
-                    val settings: com.heartline.phone.data.SettingsRepository = koinInject()
-                    val monitor by settings.monitor.collectAsStateWithLifecycle(null)
+                    val records = koinInject<RecordRepository>()
+                    val current = ui?.takeIf { it.metric == metric && it.round == null } ?: if (started) {
+                        com.heartline.phone.measure.MeasureUi(
+                            metric, "", com.heartline.phone.measure.MeasureStep.FAILED, 0,
+                            issue = com.heartline.phone.measure.MeasureIssue.LOST,
+                        )
+                    } else {
+                        null
+                    }
+                    val id = current?.recordId
+                    val saved = id?.let { remember(it) { records.observe(it) }.collectAsStateWithLifecycle(null).value }
                     com.heartline.phone.ui.measure.MeasureScreen(
-                        ui?.takeIf { it.metric == metric },
+                        current?.copy(summary = saved?.summary ?: current.summary),
                         metric,
                         com.heartline.phone.ui.measure.MeasureActions(
                             onCancel = manager::cancel,
-                            onRetry = manager::retry,
-                            onDone = goBack,
+                            onRecord = saved?.let { record -> { showRecord(metric, record.id) } },
+                            onRetry = { manager.start(metric) },
+                            onDone = {
+                                manager.dismiss()
+                                goBack()
+                            },
                             onOpenOnWatch = {
                                 openOnWatch(com.heartline.phone.measure.MeasureSessionManager.watchRoute(metric))
                                 goBack()
@@ -464,8 +571,12 @@ fun HeartlineApp(
                             onDevModeHelp = { navController.navigate(Routes.DEV_MODE_HELP) },
                             onProfile = { navController.navigate(Routes.PROFILE) },
                         ),
-                        onBack = goBack,
-                        fahrenheit = monitor?.temperatureFahrenheit == true,
+                        onBack = {
+                            if (current?.sessionId?.isNotEmpty() == true) manager.dismiss()
+                            goBack()
+                        },
+                        fahrenheit = fahrenheit,
+                        synced = saved != null,
                     )
                 }
                 composable(Routes.PROFILE) {
@@ -489,7 +600,7 @@ fun HeartlineApp(
                 ) { entry ->
                     val vm: UpdatesViewModel = koinViewModel()
                     val ui by vm.ui.collectAsStateWithLifecycle()
-                    LaunchedEffect(vm) { vm.startActivity.collect { runCatching { context.startActivity(it) } } }
+                    LaunchedEffect(vm) { vm.startActivity.collect { runCatching { context.startActivity(it) }.onFailure { vm.onPermissionUnavailable() } } }
                     LaunchedEffect(Unit) { vm.check() }
                     var installAsked by rememberSaveable { mutableStateOf(false) }
                     LaunchedEffect(Unit) {
@@ -528,11 +639,27 @@ fun HeartlineApp(
                     val doc = BundledDoc.fromRoute(entry.arguments?.getString("doc")) ?: BundledDoc.TERMS
                     LegalDocumentScreen(doc, onBack = goBack, onOpenDoc = { navController.navigate(Routes.doc(it)) })
                 }
-                composable(Routes.ALERTS) {
+                composable(Routes.ALERT) { entry ->
+                    val id = entry.arguments?.getString("id")
                     val vm: AlertsViewModel = koinViewModel()
                     val alerts by vm.alerts.collectAsStateWithLifecycle()
-                    LaunchedEffect(alerts) { vm.markRead() }
-                    AlertsScreen(alerts, onBack = goBack, onOpenPostural = { navController.navigate(Routes.POSTURAL) })
+                    val alert = alerts.firstOrNull { it.id == id }
+                    if (alert == null) MissingRecord(goBack) else {
+                        LaunchedEffect(alert.id) { vm.markRead(alert.id) }
+                        AlertDetails(
+                            alert, fahrenheit, goBack,
+                            onReview = {
+                                val record = alert.event?.bpRecordId
+                                when {
+                                    record != null -> showRecord(Metric.BLOOD_PRESSURE, record)
+                                    alert.trend == com.heartline.shared.hr.HeartTrend.POSTURAL_RISE -> navController.navigate(Routes.POSTURAL)
+                                    else -> navController.navigate(Routes.overview(alert.metric))
+                                }
+                            },
+                            onWatch = openOnWatch,
+                            onHeart = { navController.navigate(Routes.HEART_RATE) },
+                        )
+                    }
                 }
                 composable(Routes.POSTURAL) {
                     val vm: PosturalViewModel = koinViewModel()
@@ -559,7 +686,7 @@ fun HeartlineApp(
                     val vm: PosturalViewModel = koinViewModel()
                     val state by vm.state.collectAsStateWithLifecycle()
                     val rise = state.rises.firstOrNull { it.startMs == start }
-                    if (rise != null) {
+                    if (rise == null) MissingRecord(goBack) else {
                         RiseDetailScreen(rise, state.curves[rise.startMs].orEmpty(), state.minRiseBpm, onBack = goBack, onSymptoms = { vm.setSymptoms(rise.startMs, it) })
                     }
                 }
@@ -568,8 +695,9 @@ fun HeartlineApp(
                     val vm: EcgDetailViewModel = koinViewModel(key = id) { parametersOf(id) }
                     val record by vm.state.collectAsStateWithLifecycle()
                     val context = LocalContext.current
-                    var editing by remember { mutableStateOf(false) }
+                    var editing by rememberSaveable { mutableStateOf(false) }
                     var confirmDelete by remember { mutableStateOf(false) }
+                    if (record == null) MissingRecord(goBack)
                     record?.let { current ->
                         EcgDetailScreen(
                             current,
@@ -637,7 +765,7 @@ private fun NavHostController.navigateTab(route: String) = navigate(route) {
 @Composable
 fun OneUiBottomBar(selectedRoute: String, onSelect: (String) -> Unit) {
     val colors = HeartlineTheme.colors
-    NavigationBar(containerColor = colors.background, tonalElevation = androidx.compose.ui.unit.Dp(0f)) {
+    NavigationBar(containerColor = colors.surface, tonalElevation = androidx.compose.ui.unit.Dp(0f)) {
         tabs.forEach { tab ->
             val selected = tab.route == selectedRoute
             NavigationBarItem(
@@ -646,13 +774,63 @@ fun OneUiBottomBar(selectedRoute: String, onSelect: (String) -> Unit) {
                 icon = { Icon(tab.icon, contentDescription = null) },
                 label = { Text(stringResource(tab.label), style = MaterialTheme.typography.labelMedium) },
                 colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = colors.onBackground,
-                    selectedTextColor = colors.onBackground,
+                    selectedIconColor = colors.primary,
+                    selectedTextColor = colors.primary,
                     unselectedIconColor = colors.onSurfaceVariant,
                     unselectedTextColor = colors.onSurfaceVariant,
-                    indicatorColor = Color.Transparent,
+                    indicatorColor = colors.primary.copy(alpha = 0.1f),
                 ),
             )
+        }
+    }
+}
+
+internal fun inboundRoute(route: String): String = when {
+    route in setOf(
+        PhoneRoutes.PROFILE, PhoneRoutes.BP_CALIBRATION, PhoneRoutes.DEV_MODE_HELP, Routes.SETTINGS, Routes.UPDATES,
+        PhoneNotifier.UPDATES_INSTALL_ROUTE, Routes.HEART_RATE, Routes.ECG, Routes.BLOOD_PRESSURE, Routes.POSTURAL,
+        Routes.ALERTS, Routes.REPORTS, Routes.HISTORY,
+    ) -> route
+    route.matches(Regex("alerts/[a-zA-Z0-9._:-]{1,128}")) -> route
+    route.matches(Regex("reports/[0-9]{1,7}")) -> route
+    Metric.entries.any { route == Routes.metric(it) } -> Routes.overview(Metric.valueOf(route.substringAfter('/')))
+    Metric.entries.any { it.measuresOnPhone && route == Routes.measure(it) } -> route
+    else -> Routes.HOME
+}
+
+@Composable
+internal fun MissingRecord(onBack: () -> Unit) {
+    var waiting by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(750)
+        waiting = false
+    }
+    com.heartline.phone.ui.components.ReachabilityScaffold(
+        title = stringResource(if (waiting) R.string.dash_loading else R.string.dash_missing),
+        onBack = onBack,
+    ) {}
+}
+
+@Composable
+private fun NotificationOptIn(openSettings: () -> Unit) {
+    val context = LocalContext.current
+    if (android.os.Build.VERSION.SDK_INT < 33) return
+    val prefs = remember { context.getSharedPreferences("notification_prompt", 0) }
+    var hidden by remember { mutableStateOf(prefs.getBoolean("asked", false)) }
+    val permission = android.Manifest.permission.POST_NOTIFICATIONS
+    val request = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted -> if (!granted) openSettings() }
+    fun dismiss() {
+        prefs.edit().putBoolean("asked", true).apply()
+        hidden = true
+    }
+    if (!hidden && context.checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        com.heartline.phone.ui.components.RoundedCard(Modifier.padding(horizontal = androidx.compose.ui.unit.Dp(16f))) {
+            com.heartline.phone.ui.components.CardTitle(stringResource(R.string.dash_alerts_prompt))
+            Text(stringResource(R.string.dash_alerts_reason), color = HeartlineTheme.colors.onSurfaceVariant)
+            com.heartline.phone.ui.components.LinkButton(stringResource(R.string.dash_allow), { dismiss(); request.launch(permission) })
+            com.heartline.phone.ui.components.LinkButton(stringResource(R.string.dash_later), { dismiss() })
         }
     }
 }

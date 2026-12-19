@@ -151,6 +151,7 @@ fun BpResultScreen(
     onDone: () -> Unit = {},
 ) {
     val needsConfirming = (beyondCalibration || safety != BpSafety.NONE) && !confirmed
+    val needsReview = needsConfirming || wideRange || postureDiffers || safety != BpSafety.NONE
     Box(Modifier.fillMaxSize()) {
     ActionScreen(stringResource(R.string.action_done), onDone) {
         Row(verticalAlignment = Alignment.Bottom) {
@@ -162,24 +163,33 @@ fun BpResultScreen(
             style = MaterialTheme.typography.bodySmall,
             color = WearColors.onSurfaceVariant,
         )
-        // Shown right under the number, before anything that needs scrolling.
+        // The cuff recommendation must be visible alongside the value, before technical notes.
+        when (safety) {
+            BpSafety.VERY_HIGH -> Note(stringResource(R.string.bp_safety_high), WearColors.warn)
+            BpSafety.LOW -> Note(stringResource(R.string.bp_safety_low), WearColors.warn)
+            BpSafety.NONE -> Unit
+        }
         if (confirmed) {
             Note(stringResource(R.string.bp_confirmed), WearColors.onSurfaceVariant)
-        } else if (beyondCalibration) {
+        }
+        if (beyondCalibration) {
             Note(stringResource(R.string.bp_beyond_calibration), WearColors.warn)
         }
         // Lying down or the hand far from where it was at calibration: say how to measure instead.
         if (postureDiffers) Note(stringResource(R.string.bp_posture_differs), WearColors.warn)
         // A ± this wide spans several categories: the number without a label (algorithm 6.5).
         if (wideRange) {
-            Note(stringResource(R.string.bp_wide_range), WearColors.onSurfaceVariant)
-        } else {
+            Note(stringResource(R.string.bp_wide_range), WearColors.warn)
+        } else if (safety == BpSafety.NONE) {
             Text(
                 stringResource(category.label),
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.Black,
                 modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(50)).background(category.color).padding(horizontal = 10.dp, vertical = 3.dp),
             )
+        }
+        if (needsReview && (!confirmed || safety == BpSafety.NONE)) {
+            WatchAction(stringResource(R.string.bp_measure_again), onMeasureAgain)
         }
         stateNote(bodyState)?.let { Note(stringResource(it), WearColors.onSurfaceVariant) }
         if (channels.isNotEmpty()) {
@@ -190,19 +200,9 @@ fun BpResultScreen(
         Body(stringResource(R.string.bp_pulse, pulse))
         if (ectopicBeats > 0) Note(stringResource(R.string.bp_ectopic_removed), WearColors.onSurfaceVariant)
         com.heartline.wear.ui.components.BaselineNote(Metric.BLOOD_PRESSURE, systolic.toFloat())
-        if (category == BpCategory.NORMAL && !needsConfirming && !wideRange) PersonalNote(GoodResult.BLOOD_PRESSURE)
-        when (safety) {
-            BpSafety.VERY_HIGH -> Note(stringResource(R.string.bp_safety_high), WearColors.warn)
-            BpSafety.LOW -> Note(stringResource(R.string.bp_safety_low), WearColors.warn)
-            BpSafety.NONE -> Unit
-        }
-        if (needsConfirming) {
-            androidx.wear.compose.material3.FilledTonalButton(onClick = onMeasureAgain, modifier = Modifier.padding(top = 6.dp)) {
-                Text(stringResource(R.string.bp_measure_again), maxLines = 1)
-            }
-        }
+        if (category == BpCategory.NORMAL && !needsReview) PersonalNote(GoodResult.BLOOD_PRESSURE)
     }
-        if (category == BpCategory.NORMAL && !needsConfirming && !wideRange) com.heartline.wear.ui.components.EdgeGlowSweep(systolic, category.color)
+        if (category == BpCategory.NORMAL && !needsReview) com.heartline.wear.ui.components.EdgeGlowSweep(systolic, category.color)
     }
 }
 

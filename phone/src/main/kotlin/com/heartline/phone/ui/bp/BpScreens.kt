@@ -31,6 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,6 +102,8 @@ fun BpHomeScreen(
     onValidate: (Int?, Int?) -> Boolean = { _, _ -> true },
     listState: LazyListState = rememberLazyListState(),
     onShare: (() -> Unit)? = null,
+    onHistory: (() -> Unit)? = null,
+    onReading: ((String) -> Unit)? = null,
     onProfileChange: (BpProfile) -> Unit = {},
 ) {
     var validating by remember { mutableStateOf(false) }
@@ -267,6 +271,7 @@ fun BpHomeScreen(
                     rows.forEachIndexed { i, r ->
                         CardRow(
                             "${r.systolic}/${r.diastolic} ${stringResource(R.string.unit_mmhg)}",
+                            onClick = onReading?.let { open -> { open(r.id) } },
                             subtitle = listOfNotNull(
                                 r.date,
                                 r.time,
@@ -294,6 +299,7 @@ fun BpHomeScreen(
                 }
             }
         }
+        onHistory?.let { open -> item { TonalPillButton(stringResource(R.string.action_view_all), open, Modifier.gutter()) } }
         item {
             Text(
                 stringResource(R.string.bp_disclaimer),
@@ -565,17 +571,29 @@ private fun BpProfileDialog(profile: BpProfile, onDismiss: () -> Unit, onSave: (
 @Composable
 private fun CuffEntry(state: CalibrationUi, onSubmit: (Int?, Int?, Int?) -> Unit) {
     val colors = HeartlineTheme.colors
-    var sys by remember(state.round) { mutableStateOf("") }
-    var dia by remember(state.round) { mutableStateOf("") }
-    var pulse by remember(state.round) { mutableStateOf("") }
+    var sys by rememberSaveable(state.round) { mutableStateOf("") }
+    var dia by rememberSaveable(state.round) { mutableStateOf("") }
+    var pulse by rememberSaveable(state.round) { mutableStateOf("") }
     CardTitle(stringResource(R.string.bp_enter_cuff, state.round))
     Spacer(Modifier.height(4.dp))
     Text(stringResource(R.string.bp_enter_cuff_hint), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     Spacer(Modifier.height(12.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        NumberField(stringResource(R.string.bp_sys), sys, { sys = it }, Modifier.weight(1f))
-        NumberField(stringResource(R.string.bp_dia), dia, { dia = it }, Modifier.weight(1f))
-        NumberField(stringResource(R.string.bp_pulse_short), pulse, { pulse = it }, Modifier.weight(1f))
+    if (LocalDensity.current.fontScale >= 1.3f) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            NumberField(stringResource(R.string.bp_sys), sys, { sys = it }, Modifier.fillMaxWidth())
+            NumberField(stringResource(R.string.bp_dia), dia, { dia = it }, Modifier.fillMaxWidth())
+            NumberField(stringResource(R.string.bp_pulse_short), pulse, { pulse = it }, Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            NumberField(stringResource(R.string.bp_sys), sys, { sys = it }, Modifier.weight(1f))
+            NumberField(stringResource(R.string.bp_dia), dia, { dia = it }, Modifier.weight(1f))
+            NumberField(stringResource(R.string.bp_pulse_short), pulse, { pulse = it }, Modifier.weight(1f))
+        }
+    }
+    if (state.cuffSaveError) {
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.bp_cuff_save_error), style = MaterialTheme.typography.bodySmall, color = colors.statusAlert)
     }
     if (state.inputError) {
         Spacer(Modifier.height(8.dp))
@@ -586,6 +604,7 @@ private fun CuffEntry(state: CalibrationUi, onSubmit: (Int?, Int?, Int?) -> Unit
         stringResource(if (state.round < 3) R.string.bp_next_round else R.string.bp_finish),
         onClick = { onSubmit(sys.toIntOrNull(), dia.toIntOrNull(), pulse.toIntOrNull()) },
         color = colors.bp,
+        enabled = !state.savingCuff && sys.isNotBlank() && dia.isNotBlank(),
     )
 }
 

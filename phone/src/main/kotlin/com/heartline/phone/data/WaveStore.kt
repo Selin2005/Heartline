@@ -25,10 +25,11 @@ class WaveStore(private val root: File) {
     }
 
     fun delete(relativePath: String) {
-        File(root, relativePath).delete()
+        val file = File(root, relativePath)
+        check(!file.exists() || file.delete())
     }
 
     fun deleteAll() {
-        File(root, "waves").deleteRecursively()
+        check(File(root, "waves").deleteRecursively())
     }
 }

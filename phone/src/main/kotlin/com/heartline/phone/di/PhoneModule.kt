@@ -23,6 +23,8 @@ import com.heartline.phone.link.WatchOpener
 import com.heartline.phone.notify.Reminders
 import com.heartline.phone.ui.model.WatchLinkViewModel
 import com.heartline.phone.R
+import com.heartline.phone.data.ErasureQueue
+import com.heartline.phone.data.PrivacyManager
 import com.heartline.phone.data.HeartlineDatabase
 import com.heartline.phone.bp.PapageiEmbedder
 import com.heartline.phone.ecg.EcgSecondOpinion
@@ -40,6 +42,7 @@ import com.heartline.phone.ui.model.CalibrationViewModel
 import com.heartline.phone.data.RecordRepository
 import com.heartline.phone.data.SettingsRepository
 import com.heartline.phone.notify.PhoneNotifier
+import com.heartline.phone.notify.AlertDispatcher
 import com.heartline.phone.ui.model.AlertsViewModel
 import com.heartline.phone.ui.model.HeartRateViewModel
 import com.heartline.phone.data.WaveStore
@@ -79,17 +82,21 @@ private const val BP_SESSIONS = "bp-sessions"
 val phoneModule = module {
     single(APP_SCOPE) { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
     single { HeartlineDatabase.create(androidContext()) }
+    single { ErasureQueue(androidContext()) }
+    single { PrivacyManager(androidContext(), get(APP_SCOPE), get(), get(), get(), get(), get(), get(), get(), get(), get()) { get() } }
     single { get<HeartlineDatabase>().records() }
     single { WaveStore(androidContext().filesDir) }
     single { RecordRepository(get(), get()) }
     single { DataLayerTransport(androidContext(), Protocol.CAPABILITY_WATCH) } bind SyncTransport::class
     single { PhoneNotifier(androidContext()) }
+    single { AlertDispatcher(get(), get(), get(), get(), get(APP_SCOPE), get()) }
     single { EcgSecondOpinion.fromAssets(androidContext()) }
     single { get<HeartlineDatabase>().heart() }
     single {
         HeartRepository(
             get(),
-            onAlert = { alert -> get<PhoneNotifier>().alert(alert) },
+            onAlert = { alert -> get<AlertDispatcher>().dispatch(alert.id) },
+            onRead = { get<AlertDispatcher>().dismiss(it) },
             onLimits = { limits -> get<SettingsRepository>().saveHeartLimits(limits) },
             onVitalsLimits = { limits -> get<SettingsRepository>().saveVitalsLimits(limits) },
             onStressLimits = { limits -> get<SettingsRepository>().saveStressLimits(limits) },
@@ -111,7 +118,7 @@ val phoneModule = module {
     single { RemoteLogs(send = { get<PhoneSyncEngine>().requestLogs(it) }) }
     // The watch's finished log segments and raw sensor sessions, moved here as they're done.
     single { WatchLogArchive(java.io.File(androidContext().filesDir, "watch-logs"), WATCH_ARCHIVE_BYTES) }
-    single { WatchLogInbox(get()) { ack -> get<PhoneSyncEngine>().ackArchive(ack) } }
+    single { WatchLogInbox(get(), canStore = { get<ErasureQueue>().canStoreLogs() }) { ack -> get<PhoneSyncEngine>().ackArchive(ack) } }
     single {
         DiagnosticsRepository(
             androidContext(),
@@ -121,6 +128,7 @@ val phoneModule = module {
             get(),
             sendSettings = { settings -> get<PhoneSyncEngine>().sendSettings(settings) },
             archive = get(),
+            queue = get(),
         )
     }
     single {
@@ -142,7 +150,7 @@ val phoneModule = module {
         BpRepository(
             get(),
             get(),
-            onSafety = { get<PhoneNotifier>().bpSafety(it) },
+            onSafety = { id, at, reading -> get<HeartRepository>().pressureAlert(id, at, reading) },
             embedders = { listOfNotNull(MorphologyEmbedder, papagei) },
             sessionsDir = java.io.File(androidContext().filesDir, BP_SESSIONS),
         ) { get() }
@@ -162,7 +170,11 @@ val phoneModule = module {
                 }
             },
             get<HeartRepository>(),
+            erasures = get<ErasureQueue>(),
+            onEraseAck = { get<ErasureQueue>().acknowledge(it) },
+            onDeleteRecord = { get<PrivacyManager>().deleteRecord(it) },
             onHello = { hello ->
+                get<ErasureQueue>().retry()
                 // The watch says hello on start and on every link check: reply with everything it gates on.
                 HLog.i("Heartline/Link", "hello from watch: $hello")
                 get<UpdateRepository>().setWatchVersion(hello.appVersion)
@@ -175,6 +187,7 @@ val phoneModule = module {
                 get<BpRepository>().resendCalibration(orNull = true)
                 get<ProfileRepository>().resend()
             },
+            onAlertRead = { get<HeartRepository>().markAlertRead(it) },
             onCaptureResult = { get<BpRepository>().onCaptureResult(it) },
             onSetupRequest = { get<PhoneNotifier>().setupRequest(it.target) },
             onSettings = { incoming ->
@@ -184,7 +197,10 @@ val phoneModule = module {
                 }
             },
             // Raw blood-pressure session logs (every sensor), kept for the export.
-            onSessionLog = { id, bytes -> get<BpRepository>().saveSession(id, bytes) },
+            onSessionLog = { id, bytes ->
+                val queue = get<ErasureQueue>()
+                if (!queue.removed(id)) get<BpRepository>().saveSession(id, bytes, queue.throughMs)
+            },
             onLogs = { requestId, text -> get<RemoteLogs>().onLogs(requestId, text) },
             onLogSegment = { requestId, input -> get<RemoteLogs>().onSegment(requestId, input) },
             onArchive = { type, name, input -> get<WatchLogInbox>().receive(type, name, input) },
@@ -250,7 +266,7 @@ val phoneModule = module {
     viewModel { CalibrationViewModel(get(), openOnWatch = { get<WatchOpener>().open(it) }, measure = get()) }
     viewModel { params ->
         val settings = get<SettingsRepository>()
-        MetricDetailViewModel(params.get(), get(), get(), get(), settings.vitalsLimits, settings.stressLimits, settings.monitor.map { it.spo2Interval })
+        MetricDetailViewModel(params.get(), get(), get(), get(), settings.vitalsLimits, settings.stressLimits, settings.monitor.map { it.spo2Interval }, fahrenheit = settings.monitor.map { it.temperatureFahrenheit })
     }
     viewModel { BodyCompositionViewModel(get(), get(), get()) }
     viewModel { ProfileViewModel(get()) }

@@ -124,6 +124,9 @@ data class CaptureResult(
 
 /** Optional abilities announced in [Hello.features], so newer phones can tell what an older watch lacks. */
 object Features {
+    /** Watch can display phone-originated alerts and return a posting receipt. */
+    const val WATCH_ALERTS = "watch_alerts_v1"
+
     /** Measurements started from the phone: the `remote/<METRIC>` watch route and the MEASURE_ messages. */
     const val REMOTE_MEASURE = "remote_measure_v1"
 }

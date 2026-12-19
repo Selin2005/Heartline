@@ -30,16 +30,16 @@ private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0
 /** The type scale from docs/DESIGN.md mapped onto Material slots. */
 val HeartlineTypography = Typography(
     displayLarge = style(56, 60, FontWeight.Light, -1.0),
-    displayMedium = style(40, 48, FontWeight.SemiBold, -0.5),
+    displayMedium = style(36, 43, FontWeight.Bold, -0.7),
     displaySmall = style(32, 38, FontWeight.SemiBold, -0.3),
     headlineMedium = style(28, 34, FontWeight.SemiBold),
     titleLarge = style(22, 28, FontWeight.SemiBold),
-    titleMedium = style(17, 22, FontWeight.SemiBold),
+    titleMedium = style(18, 24, FontWeight.SemiBold),
     titleSmall = style(15, 20, FontWeight.SemiBold),
     bodyLarge = style(16, 22, FontWeight.Normal),
     bodyMedium = style(15, 21, FontWeight.Normal),
     bodySmall = style(13, 18, FontWeight.Normal),
     labelLarge = style(15, 20, FontWeight.SemiBold),
     labelMedium = style(13, 16, FontWeight.Medium),
-    labelSmall = style(11, 14, FontWeight.Medium),
+    labelSmall = style(12, 16, FontWeight.Medium),
 )

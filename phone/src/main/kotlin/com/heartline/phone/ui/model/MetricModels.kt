@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.flowOf
 import com.heartline.phone.data.RecordRepository
 import com.heartline.phone.data.StoredRecord
 import com.heartline.shared.model.Metric
+import com.heartline.shared.model.Temperature
 import com.heartline.shared.model.RecordKind
 import com.heartline.shared.model.RecordSummary
 import com.heartline.shared.profile.StressIndex
@@ -88,6 +89,7 @@ data class BackgroundVitalsUi(
     val learning: Boolean = true,
     val nights: List<Float?> = emptyList(),
     val recent: List<Pair<String, String>> = emptyList(),
+    val fahrenheit: Boolean = false,
 )
 
 /**
@@ -203,7 +205,7 @@ object BackgroundVitals {
         )
     }
 
-    fun temperature(samples: List<TempSampleEntity>, limits: VitalsLimits?, today: Long, formatter: RecordFormatter, zoneId: java.time.ZoneId = zone): BackgroundVitalsUi? {
+    fun temperature(samples: List<TempSampleEntity>, limits: VitalsLimits?, today: Long, formatter: RecordFormatter, zoneId: java.time.ZoneId = zone, fahrenheit: Boolean = false): BackgroundVitalsUi? {
         if (samples.isEmpty()) return null
         val history = vitalsHistory(emptyList(), samples, zoneId)
         val base = VitalsBaseline.tempBaseline(history, today)
@@ -212,7 +214,8 @@ object BackgroundVitals {
             lastNight = limits?.lastNightDeviation ?: VitalsBaseline.nightTemp(history, today)?.let { t -> base?.let { (t - it.first).toFloat() } },
             learning = (limits?.tempNights ?: base?.third ?: 0) < VitalsBaseline.TEMP_SHOW_NIGHTS,
             nights = (0 until 28).map { i -> VitalsBaseline.nightTemp(history, today - 27 + i)?.toFloat() },
-            recent = samples.takeLast(6).reversed().map { formatter.time(it.tsMs) to String.format(Locale.US, "%.1f °C", it.skinC) },
+            recent = samples.takeLast(6).reversed().map { formatter.time(it.tsMs) to Temperature.format(it.skinC.toDouble(), fahrenheit) },
+            fahrenheit = fahrenheit,
         )
     }
 
@@ -229,7 +232,7 @@ object BackgroundVitals {
 
 /** Pure mapping from stored records to display values, shared with Home tiles. */
 object MetricFormat {
-    fun reading(record: StoredRecord, previous: List<StoredRecord>, formatter: RecordFormatter): MetricReadingUi? {
+    fun reading(record: StoredRecord, previous: List<StoredRecord>, formatter: RecordFormatter, fahrenheit: Boolean = false): MetricReadingUi? {
         val e = record.entity
         val date = formatter.date(e.startedAtMs)
         val time = formatter.time(e.startedAtMs)
@@ -250,12 +253,12 @@ object MetricFormat {
                     e.id,
                     date,
                     time,
-                    deviation?.let { String.format(Locale.US, "%+.1f", it) } ?: String.format(Locale.US, "%.1f", s.skinCelsius),
-                    "°C",
-                    s.skinCelsius,
+                    Temperature.number((deviation ?: s.skinCelsius).toDouble(), fahrenheit, delta = deviation != null),
+                    Temperature.unit(fahrenheit),
+                    Temperature.value(s.skinCelsius.toDouble(), fahrenheit).toFloat(),
                     listOfNotNull(
-                        com.heartline.phone.R.string.detail_skin to String.format(Locale.US, "%.1f °C", s.skinCelsius),
-                        s.ambientCelsius?.let { com.heartline.phone.R.string.detail_ambient to String.format(Locale.US, "%.1f °C", it) },
+                        com.heartline.phone.R.string.detail_skin to Temperature.format(s.skinCelsius.toDouble(), fahrenheit),
+                        s.ambientCelsius?.let { com.heartline.phone.R.string.detail_ambient to Temperature.format(it.toDouble(), fahrenheit) },
                     ),
                 )
             }
@@ -289,8 +292,8 @@ object MetricFormat {
         }
     }
 
-    fun readings(records: List<StoredRecord>, formatter: RecordFormatter) =
-        records.mapIndexedNotNull { i, r -> reading(r, records.drop(i + 1), formatter)?.copy(atMs = r.entity.startedAtMs) }
+    fun readings(records: List<StoredRecord>, formatter: RecordFormatter, fahrenheit: Boolean = false) =
+        records.mapIndexedNotNull { i, r -> reading(r, records.drop(i + 1), formatter, fahrenheit)?.copy(atMs = r.entity.startedAtMs) }
 }
 
 /**
@@ -299,13 +302,11 @@ object MetricFormat {
  * by your watch" card, so everything else still showed the last manual measurement).
  */
 object BackgroundReadings {
-    private fun temp(c: Float) = String.format(Locale.US, "%.1f", c)
-
     /** The newest background reading of [metric], when it is newer than [manualAtMs]. */
-    fun tile(metric: Metric, latest: com.heartline.phone.data.BackgroundLatest, manualAtMs: Long, formatter: RecordFormatter): TileValue? {
+    fun tile(metric: Metric, latest: com.heartline.phone.data.BackgroundLatest, manualAtMs: Long, formatter: RecordFormatter, fahrenheit: Boolean = false): TileValue? {
         val (at, value, unit) = when (metric) {
             Metric.SPO2 -> latest.spo2?.let { Triple(it.tsMs, "${it.percent}", "%") }
-            Metric.SKIN_TEMPERATURE -> latest.temp?.let { Triple(it.tsMs, temp(it.skinC), "°C") }
+            Metric.SKIN_TEMPERATURE -> latest.temp?.let { Triple(it.tsMs, Temperature.number(it.skinC.toDouble(), fahrenheit), Temperature.unit(fahrenheit)) }
             Metric.STRESS -> latest.stress?.score?.let { Triple(latest.stress.tsMs, "$it", null) }
             else -> null
         } ?: return null
@@ -317,8 +318,11 @@ object BackgroundReadings {
         days(Metric.SPO2, samples, { it.tsMs }, { it.percent.toFloat() }, "%", zone, formatter, low = true) { "${it.toInt()}" }
 
     /** A night's readings, when there are any, give the day's value (the day's own vary with the air). */
-    fun tempDays(samples: List<TempSampleEntity>, formatter: RecordFormatter, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()) =
-        days(Metric.SKIN_TEMPERATURE, samples, { it.tsMs }, { it.skinC }, "°C", zone, formatter, prefer = { it.context == HrContext.SLEEP }) { temp(it) }
+    fun tempDays(samples: List<TempSampleEntity>, formatter: RecordFormatter, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), fahrenheit: Boolean = false) =
+        days(
+            Metric.SKIN_TEMPERATURE, samples, { it.tsMs }, { Temperature.value(it.skinC.toDouble(), fahrenheit).toFloat() },
+            Temperature.unit(fahrenheit), zone, formatter, prefer = { it.context == HrContext.SLEEP },
+        ) { String.format(Locale.getDefault(), "%.1f", it) }
 
     fun stressDays(samples: List<StressSampleEntity>, formatter: RecordFormatter, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()) =
         days(Metric.STRESS, samples.filter { it.score != null }, { it.tsMs }, { it.score!!.toFloat() }, null, zone, formatter) { "${it.toInt()}" }
@@ -386,6 +390,7 @@ class MetricDetailViewModel(
     /** Minutes between background SpO2 tries (the settings' interval), for the next try's time. */
     spo2Every: Flow<Int> = flowOf(60),
     today: java.time.LocalDate = java.time.LocalDate.now(),
+    fahrenheit: Flow<Boolean> = flowOf(false),
 ) : ViewModel() {
     private val kind = RecordKind.entries.first { it.metric == metric }
     private val since = today.minusDays(29).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -393,7 +398,7 @@ class MetricDetailViewModel(
     private val background: Flow<BackgroundVitalsUi?> = when {
         heart == null -> flowOf(null)
         metric == Metric.SPO2 -> combine(heart.spo2Since(since), vitalsLimits) { s, l -> BackgroundVitals.spo2(s, l, today.toEpochDay(), formatter) }
-        metric == Metric.SKIN_TEMPERATURE -> combine(heart.tempsSince(since), vitalsLimits) { s, l -> BackgroundVitals.temperature(s, l, today.toEpochDay(), formatter) }
+        metric == Metric.SKIN_TEMPERATURE -> combine(heart.tempsSince(since), vitalsLimits, fahrenheit) { s, l, f -> BackgroundVitals.temperature(s, l, today.toEpochDay(), formatter, fahrenheit = f) }
         else -> flowOf(null)
     }
 
@@ -415,13 +420,23 @@ class MetricDetailViewModel(
     private val watchDays: Flow<List<MetricReadingUi>> = when {
         heart == null -> flowOf(emptyList())
         metric == Metric.SPO2 -> heart.spo2Since(since).map { BackgroundReadings.spo2Days(it, formatter) }
-        metric == Metric.SKIN_TEMPERATURE -> heart.tempsSince(since).map { BackgroundReadings.tempDays(it, formatter) }
+        metric == Metric.SKIN_TEMPERATURE -> flowOf(emptyList())
         metric == Metric.STRESS -> heart.stressSince(since).map { BackgroundReadings.stressDays(it, formatter) }
         else -> flowOf(emptyList())
     }
 
-    val state: StateFlow<MetricDetailUi> = combine(repository.observe(kind), background, stress, watchDays, spo2Today) { records, bg, st, days, today ->
-        MetricDetailUi(metric, BackgroundReadings.merge(MetricFormat.readings(records, formatter), days), bg, st, today)
+    private val readings = if (heart != null && metric == Metric.SKIN_TEMPERATURE) {
+        combine(repository.observe(kind), heart.tempsSince(since), fahrenheit) { records, temps, f ->
+            BackgroundReadings.merge(MetricFormat.readings(records, formatter, f), BackgroundReadings.tempDays(temps, formatter, fahrenheit = f))
+        }
+    } else {
+        combine(repository.observe(kind), watchDays, fahrenheit) { records, days, f ->
+            BackgroundReadings.merge(MetricFormat.readings(records, formatter, f), days)
+        }
+    }
+
+    val state: StateFlow<MetricDetailUi> = combine(readings, background, stress, spo2Today) { readings, bg, st, today ->
+        MetricDetailUi(metric, readings, bg, st, today)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MetricDetailUi(metric))
 }
 

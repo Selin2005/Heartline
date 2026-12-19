@@ -24,6 +24,21 @@ class MonitoringSetupTest {
     private val answered = HealthContext(Answer.NO, Answer.NO, Answer.NO, Answer.NO)
 
     @Test
+    fun skippingOptionalChangesPreservesRequiredAnswersAndRecommendedInterval() {
+        val existing = MonitorSettings(quietStartMinute = 22 * 60, quietEndMinute = 7 * 60)
+        val health = answered.copy(lungCondition = Answer.YES)
+        val draft = MonitoringSetup.withHealth(existing, health).copy(
+            spo2Monitoring = false, spo2EveryMinutes = 60, quietStartMinute = 0, quietEndMinute = 0,
+        )
+        val resolved = MonitoringSetup.skipOptional(existing, draft)
+        assertFalse(resolved.spo2Monitoring)
+        assertEquals(health, resolved.health)
+        assertEquals(30, resolved.spo2Interval)
+        assertEquals(existing.quietStartMinute, resolved.quietStartMinute)
+        assertEquals(existing.quietEndMinute, resolved.quietEndMinute)
+    }
+
+    @Test
     fun answersAdaptTheSwitchesAndAreListedInTheSummary() {
         val base = MonitorSettings()
         val af = MonitoringSetup.apply(base, true, base.copy(health = answered.copy(atrialFibrillation = Answer.YES)))

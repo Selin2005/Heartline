@@ -3,6 +3,7 @@
 
 package com.heartline.wear.ui
 
+import kotlinx.coroutines.flow.flowOn
 import android.text.format.DateUtils
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,9 +18,9 @@ import com.heartline.shared.model.RecordMeta
 import com.heartline.shared.sync.Protocol
 
 class HistoryViewModel(dao: WatchRecordDao, private val now: () -> Long = System::currentTimeMillis) : ViewModel() {
-    val items: StateFlow<List<HistoryItem>> = dao.recent().map { rows ->
-        rows.map { row ->
-            val meta = Protocol.json.decodeFromString<RecordMeta>(row.metaJson)
+    val items: StateFlow<List<HistoryItem>> = dao.recent(com.heartline.wear.data.WatchRecordStore.HISTORY).map { rows ->
+        rows.mapNotNull { row ->
+            val meta = runCatching { Protocol.json.decodeFromString<RecordMeta>(row.metaJson) }.getOrNull() ?: return@mapNotNull null
             HistoryItem(
                 id = meta.id,
                 metric = meta.kind.metric,
@@ -27,7 +28,8 @@ class HistoryViewModel(dao: WatchRecordDao, private val now: () -> Long = System
                 value = LauncherViewModel.lastValue(meta),
                 time = DateUtils.getRelativeTimeSpanString(meta.startedAtMs, now(), DateUtils.MINUTE_IN_MILLIS).toString(),
                 synced = row.delivered,
+                meta = meta,
             )
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 }

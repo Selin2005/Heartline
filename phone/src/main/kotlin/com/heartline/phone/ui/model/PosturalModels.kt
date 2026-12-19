@@ -4,6 +4,7 @@
 package com.heartline.phone.ui.model
 
 import androidx.lifecycle.ViewModel
+import com.heartline.phone.R
 import androidx.lifecycle.viewModelScope
 import com.heartline.phone.data.AlertEntity
 import com.heartline.phone.data.HeartRepository
@@ -72,7 +73,15 @@ data class PosturalReportUi(
     val rises: List<RiseUi> = emptyList(),
     /** Each rise's curve, by its start. */
     val curves: Map<Long, List<CurvePoint>> = emptyMap(),
-)
+) {
+    val statusText get() = when (status) {
+        PosturalStatus.NONE -> R.string.postural_empty_title
+        PosturalStatus.EASING -> R.string.postural_status_easing
+        PosturalStatus.PATTERN -> R.string.postural_status_pattern
+    }
+
+    val available get() = status != PosturalStatus.NONE
+}
 
 /** Pure builders, so they can be unit tested. */
 object PosturalSummaries {
@@ -112,7 +121,8 @@ object PosturalSummaries {
         val recent = events.filter { nowMs - it.startMs in 0 until PATTERN_DAYS * DAY }
         val previous = events.filter { nowMs - it.startMs in PATTERN_DAYS * DAY until 2 * PATTERN_DAYS * DAY }
         val chartFrom = today.minusDays(CHART_DAYS - 1L)
-        val chart = events.filter { !day(it).isBefore(chartFrom) && !day(it).isAfter(today) }
+        val visible = events.filter { !day(it).isBefore(chartFrom) && !day(it).isAfter(today) && it.startMs <= nowMs }
+        val chart = visible
             .groupBy { (day(it).toEpochDay() - chartFrom.toEpochDay()).toInt() }
             .map { (i, list) -> RangeBucket(i, list.minOf { it.restBpm }, list.maxOf { it.peakBpm }, list.maxOf { it.peakBpm }) }
             .sortedBy { it.index }
@@ -130,7 +140,7 @@ object PosturalSummaries {
             chartDates = dates.map { it.format(DateTimeFormatter.ofPattern("EEE d MMM", locale)) },
             chartStart = chartFrom,
             chartLabels = dates.filterIndexed { i, _ -> i % 7 == 0 }.map { it.format(DateTimeFormatter.ofPattern("d MMM", locale)) },
-            rises = events.filter { !day(it).isBefore(chartFrom) }.sortedByDescending { it.startMs }.map { e ->
+            rises = visible.sortedByDescending { it.startMs }.map { e ->
                 val (date, time) = label(e.startMs)
                 RiseUi(e.startMs, date, time, e.restBpm, e.peakBpm, e.source == RiseSource.PROBE, symptoms[e.startMs].orEmpty())
             },
@@ -150,7 +160,7 @@ class PosturalViewModel(
     private val locale: Locale = Locale.getDefault(),
     private val now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
-    private val from = now() - (2 * PosturalSummaries.PATTERN_DAYS + 1) * 86_400_000L
+    private val from = now() - (PosturalSummaries.CHART_DAYS + 1) * 86_400_000L
 
     val state: StateFlow<PosturalReportUi> = combine(repository.posturalSince(from), repository.riseSymptoms, repository.alerts, age) { (minutes, probes), symptoms, alerts, years ->
         val nowMs = now()
@@ -161,7 +171,7 @@ class PosturalViewModel(
             PosturalSummaries.lastNotice(alerts),
             nowMs,
             minRise,
-            LocalDate.now(zone),
+            Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate(),
             zone,
             locale,
         ) { t -> formatter.date(t) to formatter.time(t) }

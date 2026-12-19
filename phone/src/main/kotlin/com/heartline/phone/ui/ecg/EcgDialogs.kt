@@ -3,7 +3,11 @@
 
 package com.heartline.phone.ui.ecg
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,8 +22,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -34,8 +40,8 @@ import com.heartline.shared.model.Symptom
 @Composable
 fun SymptomsSheetContent(initial: List<Symptom>, onSave: (List<Symptom>) -> Unit) {
     val colors = HeartlineTheme.colors
-    val selected = remember(initial) { mutableStateListOf<Symptom>().apply { addAll(initial) } }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
+    var selected by rememberSaveable(initial) { mutableStateOf(initial.toList()) }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) {
         Text(stringResource(R.string.ecg_symptoms_title), style = MaterialTheme.typography.titleLarge, color = colors.onBackground)
         Spacer(Modifier.height(4.dp))
         Text(stringResource(R.string.ecg_symptoms_hint), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
@@ -46,7 +52,8 @@ fun SymptomsSheetContent(initial: List<Symptom>, onSave: (List<Symptom>) -> Unit
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { if (checked) selected.remove(symptom) else selected.add(symptom) }
+                    .heightIn(min = 48.dp)
+                    .toggleable(checked, role = Role.Checkbox) { selected = if (checked) selected - symptom else selected + symptom }
                     .padding(vertical = 4.dp),
             ) {
                 Checkbox(

@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Selin and Heartline contributors
+
+package com.heartline.phone.ui.history
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import com.heartline.phone.R
+import com.heartline.phone.ui.share.ShareFormat
+import com.heartline.phone.ui.share.ShareRequest
+import java.io.File
+
+/** The same immutable text that the user previews, with identity fields opt-in per export. */
+fun summaryRequest(context: Context, kind: String, title: String, summary: String) = ShareRequest(
+    kind = kind,
+    formats = listOf(summaryPdf(context, title, summary)),
+    text = { prompt, person -> listOfNotNull(prompt.takeIf { it.isNotBlank() }, title, person, summary).joinToString("\n") },
+)
+
+fun summaryPdf(context: Context, title: String, summary: String): ShareFormat =
+    ShareFormat("pdf", "application/pdf", R.string.share_format_pdf) { filename, name, profile ->
+        val age = profile?.age()?.let { context.resources.getQuantityString(R.plurals.profile_age, it, it) }
+        val subject = listOfNotNull(name, age).joinToString(" · ")
+        val file = File(File(context.cacheDir, "reports").apply { mkdirs() }, filename)
+        val document = PdfDocument()
+        try {
+            drawSummary(document, title, listOf(subject, summary).filter { it.isNotBlank() }.joinToString("\n\n"))
+            file.outputStream().use { document.writeTo(it) }
+        } finally { document.close() }
+        file
+    }
+
+/** A4 portrait. Wrap at measured width and paginate before drawing each line, including long notes. */
+internal fun drawSummary(document: PdfDocument, title: String, body: String) {
+    val ink = Color.rgb(27, 38, 57)
+    val blue = Color.rgb(27, 77, 161)
+    val gray = Color.rgb(65, 81, 103)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val margin = 40f
+    val width = 595
+    val height = 842
+    var number = 0
+
+    fun startPage(): PdfDocument.Page {
+        val page = document.startPage(PdfDocument.PageInfo.Builder(width, height, ++number).create())
+        with(page.canvas) {
+            paint.typeface = Typeface.DEFAULT_BOLD
+            paint.color = blue
+            paint.textSize = 11f
+            drawText("Heartline", margin, 42f, paint)
+            paint.color = ink
+            paint.textSize = 18f
+            drawText(title, margin, 71f, paint)
+            paint.color = Color.rgb(211, 221, 238)
+            drawLine(margin, 88f, width - margin, 88f, paint)
+            drawLine(margin, height - 57f, width - margin, height - 57f, paint)
+            paint.typeface = Typeface.DEFAULT
+            paint.color = gray
+            paint.textSize = 9f
+            drawText("Heartline   ·   $number", margin, height - 35f, paint)
+        }
+        return page
+    }
+
+    var page = startPage()
+    var y = 112f
+    var heading = false
+    for (paragraph in body.lineSequence()) {
+        if (paragraph.isBlank()) {
+            y += 9f
+            heading = true
+            continue
+        }
+        var rest = paragraph
+        while (rest.isNotEmpty()) {
+            if (y + (if (heading) 20f else 0f) > height - 76f) {
+                document.finishPage(page)
+                page = startPage()
+                y = 112f
+            }
+            paint.textSize = if (heading) 12f else 10.5f
+            paint.typeface = if (heading) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            paint.color = if (heading) blue else ink
+            var end = paint.breakText(rest, true, width - 2 * margin, null).coerceAtLeast(1)
+            if (end < rest.length) {
+                val space = rest.lastIndexOf(' ', end)
+                if (space > 0) end = space
+            }
+            page.canvas.drawText(rest.substring(0, end), margin, y, paint)
+            rest = rest.substring(end).trimStart()
+            y += 17f
+        }
+        heading = false
+    }
+    document.finishPage(page)
+}

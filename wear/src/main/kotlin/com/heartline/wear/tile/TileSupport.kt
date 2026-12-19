@@ -98,6 +98,7 @@ class TileDataLoader(
             bp.calibration.value?.takeIf { it.isValid(nowMs) }?.daysLeft(nowMs),
             settings.heartToday(),
             nowMs = nowMs,
+            fahrenheit = monitor.temperatureFahrenheit,
             name = profiles?.profile?.value?.displayName?.takeIf { showName },
         ) { ecg -> ecg.result?.let { context.getString(it.label) } }.copy(goal = monitor.dailyGoal, streak = streak, accent = monitor.accent)
     }

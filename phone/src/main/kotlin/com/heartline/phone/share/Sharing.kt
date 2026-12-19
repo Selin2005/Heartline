@@ -39,7 +39,7 @@ object FileNames {
 }
 
 /** An AI assistant app that can receive a share, and what it accepts. */
-data class AiTarget(val packageName: String, val label: String, val icon: Drawable?, val acceptsPdf: Boolean, val acceptsImage: Boolean = false) {
+data class AiTarget(val packageName: String, val label: String, val icon: Drawable?, val acceptsPdf: Boolean, val acceptsImage: Boolean = false, val acceptsText: Boolean = true) {
     fun accepts(mime: String) = when {
         mime == "application/pdf" -> acceptsPdf
         mime.startsWith("image/") -> acceptsImage
@@ -67,7 +67,7 @@ object AiShare {
             val acceptsImage = resolves(pm, pkg, "image/png")
             if (!acceptsText && !acceptsPdf && !acceptsImage) return@mapNotNull null
             val info = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: return@mapNotNull null
-            AiTarget(pkg, pm.getApplicationLabel(info).toString(), runCatching { pm.getApplicationIcon(pkg) }.getOrNull(), acceptsPdf, acceptsImage)
+            AiTarget(pkg, pm.getApplicationLabel(info).toString(), runCatching { pm.getApplicationIcon(pkg) }.getOrNull(), acceptsPdf, acceptsImage, acceptsText)
         }
     }
 

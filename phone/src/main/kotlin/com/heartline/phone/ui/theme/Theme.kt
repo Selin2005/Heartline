@@ -12,6 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.heartline.shared.design.Palette
 import com.heartline.shared.model.Metric
 import com.heartline.shared.model.Severity
@@ -59,6 +60,9 @@ data class HeartlineColors(
     }
 }
 
+/** Choose the higher contrast ink, including on custom accent buttons. */
+fun Color.ink() = if (luminance() > 0.179f) Color.Black else Color.White
+
 private fun c(argb: Long) = Color(argb)
 
 val LightHeartlineColors = with(Palette.Light) {
@@ -92,7 +96,7 @@ fun HeartlineTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composa
     val scheme = if (darkTheme) {
         darkColorScheme(
             primary = colors.primary,
-            onPrimary = Color.White,
+            onPrimary = colors.primary.ink(),
             background = colors.background,
             onBackground = colors.onBackground,
             surface = colors.surface,
@@ -106,7 +110,7 @@ fun HeartlineTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composa
     } else {
         lightColorScheme(
             primary = colors.primary,
-            onPrimary = Color.White,
+            onPrimary = colors.primary.ink(),
             background = colors.background,
             onBackground = colors.onBackground,
             surface = colors.surface,

@@ -133,6 +133,24 @@ class SettingsRepository(private val context: Context, private val now: () -> Lo
             }
     }
 
+    suspend fun clearLimits() {
+        context.settingsStore.edit {
+            it.remove(Keys.HEART_LIMITS)
+            it.remove(Keys.VITALS_LIMITS)
+            it.remove(Keys.STRESS_LIMITS)
+        }
+    }
+
+    suspend fun reset(monitor: MonitorSettings) {
+        context.settingsStore.edit {
+            it.clear()
+            // Never re-seed sample measurements after the user deliberately removed them.
+            it[Keys.DEMO_SEEDED] = true
+            it[Keys.DEMO_PURGED] = true
+            it[Keys.MONITOR_JSON] = Protocol.json.encodeToString(monitor)
+        }
+    }
+
     suspend fun current() = monitor.first()
 
     /** The personal heart-rate limits the watch uses now (sent with its heart-rate batches). */

@@ -28,14 +28,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import com.heartline.phone.ui.theme.Dimens
+import com.heartline.phone.ui.theme.ink
 import com.heartline.phone.ui.theme.HeartlineTheme
 
 @Composable
-fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = HeartlineTheme.colors.primary) {
+fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = HeartlineTheme.colors.primary, enabled: Boolean = true) {
     Button(
+        enabled = enabled,
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White),
+        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = color.ink()),
         // At least the usual height; taller rather than cut when a large font wraps the text.
         modifier = modifier.fillMaxWidth().heightIn(min = Dimens.buttonHeight),
     ) {
@@ -44,8 +46,9 @@ fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 }
 
 @Composable
-fun TonalPillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = HeartlineTheme.colors.primary) {
+fun TonalPillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = HeartlineTheme.colors.primary, enabled: Boolean = true) {
     Button(
+        enabled = enabled,
         onClick = onClick,
         shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(containerColor = HeartlineTheme.colors.surfaceVariant, contentColor = color),

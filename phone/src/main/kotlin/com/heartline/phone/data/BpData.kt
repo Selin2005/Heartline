@@ -81,6 +81,15 @@ interface BpDao {
     @Query("SELECT * FROM bp_validations ORDER BY atMs DESC")
     fun validations(): Flow<List<BpValidationEntity>>
 
+    @Query("SELECT * FROM bp_validations WHERE atMs >= :from AND atMs < :until ORDER BY atMs DESC")
+    fun validationsBetween(from: Long, until: Long): Flow<List<BpValidationEntity>>
+
+    @Query("SELECT createdAtMs FROM bp_calibrations WHERE createdAtMs >= :from AND createdAtMs < :until ORDER BY createdAtMs DESC")
+    fun calibrationsBetween(from: Long, until: Long): Flow<List<Long>>
+
+    @Query("DELETE FROM bp_validations WHERE readingId = :recordId")
+    suspend fun deleteValidation(recordId: String)
+
     @Query("DELETE FROM bp_validations")
     suspend fun deleteValidations()
 }
@@ -98,7 +107,7 @@ interface BpDao {
 class BpRepository(
     private val dao: BpDao,
     private val records: RecordRepository,
-    private val onSafety: (RecordSummary.BloodPressure) -> Unit = {},
+    private val onSafety: suspend (String, Long, RecordSummary.BloodPressure) -> Unit = { _, _, _ -> },
     /** Candidate encoders for the personal model; the one with the lowest leave-one-out error on this user's checks wins. */
     private val embedders: () -> List<PpgEmbedder> = { listOf(MorphologyEmbedder) },
     private val now: () -> Long = System::currentTimeMillis,
@@ -160,10 +169,11 @@ class BpRepository(
     private val pendingCuff = java.util.concurrent.ConcurrentHashMap<String, Triple<Int, Int, Int?>>()
 
     /** Keeps a raw session log from the watch (every sensor of one measurement or calibration round). */
-    suspend fun saveSession(id: String, bytes: ByteArray) = withContext(Dispatchers.IO) {
+    suspend fun saveSession(id: String, bytes: ByteArray, erasedThroughMs: Long = 0L) = withContext(Dispatchers.IO) {
         val dir = sessionsDir ?: return@withContext
         // Only a well-formed log is kept.
         val log = runCatching { BpSessionLog.decode(bytes) }.onFailure { HLog.w(TAG, "bad session $id", it) }.getOrNull() ?: return@withContext
+        if (erasedThroughMs > 0 && log.header.startedAtMs <= erasedThroughMs) return@withContext
         val cuff = pendingCuff.remove(id)
         val out = if (cuff == null) bytes else log.withCuff(cuff).encode()
         java.io.File(dir.apply { mkdirs() }, "$id.hlbp").writeBytes(out)
@@ -257,7 +267,7 @@ class BpRepository(
         val refined = if (wave != null) refine(meta, wave, summary) else null
         if (refined != null) records.updateSummary(meta.id, refined)
         val final = refined ?: summary
-        if (final.confirmed && final.safety != BpSafety.NONE) onSafety(final)
+        if (final.confirmed && final.safety != BpSafety.NONE) onSafety(meta.id, meta.startedAtMs, final)
     }
 
     /** The personal model's refinement of a reading, or null when the model isn't (yet) better than the watch's estimate. */
@@ -319,7 +329,31 @@ class BpRepository(
         return BpDataset(sampleRateHz = BpCalibration.PPG_FS, calibration = cal, entries = entries)
     }
 
+    /** A cuff check is also a training point. Remove it from every stored calibration. */
+    suspend fun deleteReading(id: String, atMs: Long, sessionId: String?) {
+        dao.deleteValidation(id)
+        if (sessionId != null) {
+            pendingCuff.remove(sessionId)
+            withContext(Dispatchers.IO) {
+                sessionsDir?.listFiles()?.filter { it.name == "$sessionId.hlbp" }?.forEach { check(it.delete()) }
+            }
+        }
+        var changed = false
+        for (row in dao.all()) {
+            val cal = Protocol.json.decodeFromString<BpCalibration>(row.json)
+            val keep = cal.extraPoints.filterNot { it.atMs == atMs || (sessionId != null && it.sessionId == sessionId) }
+            if (keep.size == cal.extraPoints.size) continue
+            dao.insert(row.copy(json = Protocol.json.encodeToString(cal.copy(extraPoints = keep))))
+            changed = true
+        }
+        if (changed) resendCalibration()
+    }
+
     suspend fun deleteAll() {
+        pendingCuff.clear()
+        withContext(Dispatchers.IO) {
+            sessionsDir?.let { check(it.deleteRecursively()) }
+        }
         dao.deleteAll()
         dao.deleteValidations()
         sync().sendCalibration(null)

@@ -24,7 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
+import com.heartline.phone.ui.legal.rememberOpenLink
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.heartline.phone.R
@@ -37,7 +37,7 @@ import com.heartline.phone.ui.components.ReachabilityScaffold
 import com.heartline.phone.ui.components.RoundedCard
 import com.heartline.phone.ui.components.SectionHeader
 import com.heartline.phone.ui.components.gutter
-import com.heartline.phone.ui.settings.OneUiSwitch
+import com.heartline.phone.ui.settings.SwitchRow
 import com.heartline.phone.ui.theme.HeartlineTheme
 import com.heartline.phone.update.UpdateDownloadWorker
 import com.heartline.phone.update.UpdatesUi
@@ -86,10 +86,7 @@ fun UpdatesScreen(
         )
     }
     val colors = HeartlineTheme.colors
-    val uri = LocalUriHandler.current
-    fun open(url: String) {
-        runCatching { uri.openUri(url) }
-    }
+    val open = rememberOpenLink()
     ReachabilityScaffold(title = stringResource(R.string.updates_title), subtitle = stringResource(R.string.settings_version, ui.installed), onBack = onBack) {
         if (!ui.enabled) {
             item {
@@ -105,6 +102,9 @@ fun UpdatesScreen(
                 val ready = ui.ready
                 val download = ui.downloading
                 val (icon, tint, title) = when {
+                    ui.permissionBlocked -> Triple(Icons.Rounded.ErrorOutline, colors.statusWarn, stringResource(R.string.pref_install_permission_title))
+                    download is UpdateDownloadWorker.State.Running -> Triple(Icons.Rounded.Sync, colors.primary, stringResource(R.string.updates_downloading))
+                    download is UpdateDownloadWorker.State.Waiting -> Triple(Icons.Rounded.Sync, colors.primary, stringResource(R.string.pref_download_queued))
                     ready != null -> Triple(Icons.Rounded.DownloadDone, colors.primary, stringResource(R.string.updates_ready, ready))
                     download is UpdateDownloadWorker.State.Failed -> Triple(Icons.Rounded.ErrorOutline, colors.statusWarn, stringResource(R.string.updates_download_failed))
                     ui.checking -> Triple(Icons.Rounded.Sync, colors.onSurfaceVariant, stringResource(R.string.updates_checking))
@@ -122,6 +122,10 @@ fun UpdatesScreen(
                     Spacer(Modifier.width(16.dp))
                     CardTitle(title)
                 }
+                if (ui.permissionBlocked) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.pref_install_permission_body), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
                 (ui.error ?: (download as? UpdateDownloadWorker.State.Failed)?.message?.takeIf { it.isNotBlank() })?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
@@ -137,6 +141,7 @@ fun UpdatesScreen(
                 }
                 Spacer(Modifier.height(16.dp))
                 when {
+                    ui.permissionBlocked -> PillButton(stringResource(R.string.pref_install_permission_retry), onClick = onInstall)
                     ready != null -> PillButton(stringResource(R.string.updates_install_now), onClick = onInstall)
                     download is UpdateDownloadWorker.State.Running || download is UpdateDownloadWorker.State.Waiting -> {
                         DownloadProgress(download)
@@ -151,20 +156,24 @@ fun UpdatesScreen(
                             Text(stringResource(R.string.updates_release_page))
                         }
                     }
-                    else -> PillButton(stringResource(R.string.updates_check_now), onClick = onCheck)
+                    else -> PillButton(
+                        stringResource(if (ui.checking) R.string.updates_checking else R.string.updates_check_now),
+                        onClick = onCheck,
+                        enabled = !ui.checking,
+                    )
                 }
             }
         }
         item { SectionHeader(stringResource(R.string.updates_settings)) }
         item {
             RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
-                CardRow(
+                SwitchRow(
                     stringResource(R.string.updates_auto),
                     subtitle = stringResource(R.string.updates_auto_sub),
                     leading = { IconBadge(Icons.Rounded.Sync, colors.onSurfaceVariant) },
-                    trailing = { OneUiSwitch(ui.prefs.autoCheck, onAutoCheck) },
+                    checked = ui.prefs.autoCheck,
+                    onChange = onAutoCheck,
                     showDivider = ui.showsChannel,
-                    onClick = { onAutoCheck(!ui.prefs.autoCheck) },
                 )
                 if (ui.showsChannel) {
                     CardRow(

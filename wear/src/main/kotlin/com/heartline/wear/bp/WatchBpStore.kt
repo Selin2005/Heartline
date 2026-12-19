@@ -68,6 +68,11 @@ class WatchBpStore(context: Context) {
         }
 
     /** Keeps the latest [MAX_HISTORY] in-range readings' features (without their pulse shape, to stay small). */
+    fun clearHistory() {
+        historyCache = emptyList()
+        prefs.edit().remove(KEY_HISTORY).remove(KEY_LAST).apply()
+    }
+
     fun addHistory(features: PpgFeatureVector) {
         historyCache = (historyCache + features.copy(shape = emptyList())).takeLast(MAX_HISTORY)
         prefs.edit().putString(KEY_HISTORY, Protocol.json.encodeToString(historyCache)).apply()

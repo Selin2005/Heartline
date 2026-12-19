@@ -10,13 +10,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import com.heartline.phone.ui.components.Chip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,82 +51,100 @@ import androidx.core.graphics.drawable.toBitmap
 import com.heartline.phone.R
 import com.heartline.phone.share.AiTarget
 import com.heartline.phone.ui.components.PillButton
-import com.heartline.phone.ui.components.TonalPillButton
 import com.heartline.phone.ui.settings.OneUiSwitch
 import com.heartline.phone.ui.theme.HeartlineTheme
 
-/** One file format the sheet offers, e.g. PDF or image. */
-data class FormatOption(val label: String, val extension: String)
+data class FormatOption(val label: String, val extension: String, val raw: Boolean = false)
 
-/**
- * Bottom-sheet content for sharing a result: the file format (when there is more than one), an
- * editable file name, save and share buttons, and one icon tile per installed AI assistant that
- * accepts shares.
- */
+data class ShareSelection(val index: Int, val fileName: String, val includeName: Boolean, val includeAge: Boolean)
+
+/** A single set of choices applies to preview, save, Android sharing and AI. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ShareSheetContent(
-    defaultName: String?,
-    aiTargets: List<AiTarget>,
-    formats: List<FormatOption> = emptyList(),
-    onSave: ((name: String, format: Int) -> Unit)? = null,
-    onShare: ((name: String, format: Int) -> Unit)? = null,
-    onAi: (AiTarget, Boolean) -> Unit = { _, _ -> },
-    includeNameDefault: Boolean = true,
-    showAi: Boolean = true,
+    defaultName: String,
+    formats: List<FormatOption>,
+    onReview: (ShareSelection) -> Unit,
+    person: String? = null,
+    personalName: String = defaultName,
+    age: Int? = null,
 ) {
     val colors = HeartlineTheme.colors
-    var name by remember(defaultName) { mutableStateOf(defaultName.orEmpty()) }
-    var format by remember { mutableIntStateOf(0) }
-    var includeName by remember(includeNameDefault) { mutableStateOf(includeNameDefault) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+    var format by rememberSaveable { mutableIntStateOf(0) }
+    var includeName by rememberSaveable { mutableStateOf(person != null) }
+    var includeAge by rememberSaveable { mutableStateOf(false) }
+    var edited by rememberSaveable { mutableStateOf<String?>(null) }
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    val raw = formats[format].raw
+    val identified = !raw && person != null && includeName
+    val name = edited ?: if (identified) personalName else defaultName
+    Column(
+        Modifier.fillMaxWidth().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
         Text(stringResource(R.string.share_title), style = MaterialTheme.typography.titleLarge, color = colors.onBackground)
-        Spacer(Modifier.height(16.dp))
-        if (defaultName != null) {
-            if (formats.size > 1) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    formats.forEachIndexed { i, option -> Chip(option.label, format == i) { format = i } }
+        if (formats.size > 1) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                formats.forEachIndexed { index, option ->
+                    if (!option.raw || advanced) {
+                        Chip(option.label, format == index) {
+                            if (raw != option.raw) edited = null
+                            format = index
+                        }
+                    }
                 }
-                Spacer(Modifier.height(12.dp))
             }
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it.take(80) },
-                label = { Text(stringResource(R.string.share_file_name)) },
-                suffix = formats.getOrNull(format)?.let { { Text(".${it.extension}", color = colors.onSurfaceVariant) } },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                onSave?.let { save -> TonalPillButton(stringResource(R.string.share_save), onClick = { save(name, format) }, modifier = Modifier.weight(1f)) }
-                onShare?.let { share -> PillButton(stringResource(R.string.share_send), onClick = { share(name, format) }, modifier = Modifier.weight(1f)) }
+            if (formats.any { it.raw } && !advanced) {
+                TextButton(onClick = { advanced = true }) { Text(stringResource(R.string.review_raw)) }
             }
-            Spacer(Modifier.height(24.dp))
         }
-        if (!showAi) return@Column
-        Text(stringResource(R.string.share_ai_title), style = MaterialTheme.typography.titleMedium, color = colors.onBackground)
-        Spacer(Modifier.height(12.dp))
-        if (aiTargets.isEmpty()) {
-            Text(stringResource(R.string.share_ai_none), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        if (raw) {
+            Text(stringResource(R.string.review_raw_hint), style = MaterialTheme.typography.bodyMedium, color = colors.onBackground)
         } else {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                maxItemsInEachRow = 4,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                aiTargets.forEach { target -> AiTile(target, Modifier.weight(1f)) { onAi(target, includeName) } }
-                // Keep tiles the same width when the last row is not full.
-                repeat((4 - aiTargets.size % 4) % 4) { Spacer(Modifier.weight(1f)) }
+            if (person != null) {
+                Option(stringResource(R.string.review_name, person), includeName) {
+                    includeName = it
+                    if (!it && edited?.contains(person, ignoreCase = true) == true) edited = null
+                }
             }
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.share_include_name), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-                OneUiSwitch(includeName) { includeName = it }
-            }
+            if (age != null) Option(stringResource(R.string.review_age, age), includeAge) { includeAge = it }
         }
+        OutlinedTextField(
+            value = name,
+            onValueChange = { edited = it.take(80) },
+            label = { Text(stringResource(R.string.share_file_name)) },
+            suffix = { Text(".${formats[format].extension}", color = colors.onSurfaceVariant) },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(stringResource(R.string.review_hint), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        PillButton(stringResource(R.string.review_preview), onClick = {
+            onReview(ShareSelection(format, name, identified, !raw && includeAge))
+        })
+    }
+}
+
+@Composable
+private fun Option(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = HeartlineTheme.colors.onBackground, modifier = Modifier.weight(1f))
+        OneUiSwitch(checked, onChange)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AssistantTargets(targets: List<AiTarget>, onAi: (AiTarget) -> Unit) {
+    if (targets.isEmpty()) return
+    Text(stringResource(R.string.share_ai_title), style = MaterialTheme.typography.titleMedium, color = HeartlineTheme.colors.onBackground)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        maxItemsInEachRow = 3,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        targets.forEach { target -> AiTile(target, Modifier.width(92.dp)) { onAi(target) } }
     }
 }
 
@@ -155,7 +177,7 @@ private fun AiTile(target: AiTarget, modifier: Modifier = Modifier, onClick: () 
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(target.label, style = MaterialTheme.typography.labelMedium, color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(target.label, style = MaterialTheme.typography.labelMedium, color = colors.onBackground)
     }
 }
 
@@ -177,13 +199,19 @@ private fun monogramColors(packageName: String): Pair<Color, Color> = when (pack
     else -> Color(0xFF3E7BFA) to Color.White
 }
 
-/** Shown before the first share to an AI app. */
+/** Always show the exact message and attachment policy before crossing into another app. */
 @Composable
-fun AiConsentDialog(appLabel: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun AiConsentDialog(appLabel: String, text: String, attached: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ai_consent_title, appLabel)) },
-        text = { Text(stringResource(R.string.ai_consent_body, appLabel)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.ai_consent_body, appLabel))
+                Text(stringResource(if (attached) R.string.review_ai_file else R.string.review_ai_text))
+                Text(text)
+            }
+        },
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.ai_consent_ok)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )

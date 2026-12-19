@@ -1,0 +1,48 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Selin and Heartline contributors -->
+<resources>
+    <string name="tab_reports">Reports</string>
+    <string name="inbox_mark_read">Mark all as read</string>
+    <string name="inbox_unread">Unread</string>
+    <string name="inbox_everything">All</string>
+    <string name="inbox_no_unread">You’re all caught up</string>
+    <string name="inbox_preferences">Notification settings</string>
+    <string name="inbox_breathe">Start breathing on watch</string>
+    <string name="inbox_ecg">Record ECG on watch</string>
+    <string name="inbox_review">View %1$s</string>
+    <string name="inbox_trends">Trends</string>
+    <string name="inbox_health">Health alerts</string>
+    <string name="inbox_watch_posted">Posted on your watch</string>
+    <string name="inbox_phone_posted">Posted on your phone</string>
+    <string name="inbox_stored">Saved in Heartline</string>
+    <string name="inbox_watch_origin">From your watch</string>
+    <string name="inbox_phone_origin">From your phone</string>
+    <string name="inbox_other">Reminders and device updates</string>
+    <string name="inbox_see_heart">See heart rate</string>
+    <string name="dash_health">Latest readings</string>
+    <string name="dash_missing">This item is no longer available.</string>
+    <string name="dash_loading">Loading…</string>
+    <string name="dash_measure_now">Measure</string>
+    <string name="dash_pending">Waiting for the reading to sync. Keep your watch nearby.</string>
+    <string name="dash_last_sync">Last sync %1$s</string>
+    <string name="dash_measure_lost">The watch stopped responding during the measurement. Check the watch before you try again.</string>
+    <string name="dash_preview_bp">Estimated · ±%1$d mmHg</string>
+    <string name="dash_estimate">Estimated blood pressure</string>
+    <string name="dash_synced_bp">Updated on this phone · Watch estimate %1$d/%2$d mmHg</string>
+    <string name="dash_view_record">View reading</string>
+    <string name="dash_history">All %1$s readings</string>
+    <string name="dash_chart_earlier">Earlier reading</string>
+    <string name="dash_chart_later">Later reading</string>
+    <string name="dash_chart_all">Clear selection</string>
+    <string name="dash_alerts_prompt">Get notifications on this phone</string>
+    <string name="dash_alerts_reason">Your watch gets health alerts first. Allow notifications here for alerts your watch can’t receive, reminders and updates.</string>
+    <string name="dash_allow">Allow notifications</string>
+    <string name="dash_later">Not now</string>
+    <string name="dash_resume">Finish the current measurement first.</string>
+    <string name="dash_unavailable">Couldn’t open this action. Please try again.</string>
+    <string name="dash_not_today">Last recorded</string>
+    <string name="dash_manual">Last manual reading</string>
+    <string name="dash_confirm_exit">Leave calibration?</string>
+    <string name="dash_exit_text">You’ll lose any rounds you haven’t saved.</string>
+    <string name="dash_exit">Leave</string>
+</resources>

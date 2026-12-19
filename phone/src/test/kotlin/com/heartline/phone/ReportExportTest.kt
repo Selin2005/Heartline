@@ -71,4 +71,26 @@ class ReportExportTest {
         assertTrue(builder.data(SampleData.ecgRecords[0], profile, "Sari").recordedAt.startsWith("Sari, "))
         assertTrue(!builder.data(SampleData.ecgRecords[0], profile, null).recordedAt.contains("Sar"))
     }
+
+    @Test
+    fun posturalReportContinuesUntilEveryRiseIsPrinted() {
+        val builder = com.heartline.phone.report.PosturalReportBuilder(context, "test")
+        val empty = builder.data(com.heartline.phone.ui.model.PosturalReportUi())
+        assertEquals("No repeated pattern detected", empty.status)
+        val data = builder.data(SampleData.posturalReport)
+        val rows = List(80) { data.rows.first().toMutableList().apply { this[5] = "Dizziness and fatigue ".repeat(6) } }
+        val report = data.copy(rows = rows)
+        val painter = com.heartline.phone.report.PosturalReportPainter()
+        val canvas = Canvas(Bitmap.createBitmap(595, 842, Bitmap.Config.ARGB_8888))
+        var row = 0
+        var pages = 0
+        while (row < rows.size) {
+            val next = painter.draw(canvas, report, row)
+            assertTrue(next > row)
+            row = next
+            pages++
+        }
+        assertTrue(pages > 1)
+        assertEquals(rows.size, row)
+    }
 }
