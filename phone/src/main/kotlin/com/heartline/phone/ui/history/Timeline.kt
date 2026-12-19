@@ -38,6 +38,17 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.abs
 
+/** A null end follows the local day, including after midnight and state restoration. */
+internal data class DateFilter(val days: Int, val end: LocalDate? = null) : java.io.Serializable {
+    fun period(today: Period) = Period(end ?: today.end, days, today.zone)
+
+    fun clearDate() = copy(end = null)
+
+    companion object {
+        val recentHistory = DateFilter(30)
+    }
+}
+
 /** Half-open local-day bounds, including on 23/25-hour days. */
 internal data class Period(val end: LocalDate, val days: Int, val zone: ZoneId) {
     val start: LocalDate = end.minusDays(days - 1L)
@@ -139,7 +150,27 @@ internal data class HistoryFilter(
     val result: ResultFilter,
     val alertsOnly: Boolean = false,
     val category: EventCategory = EventCategory.ALL,
-)
+) : java.io.Serializable {
+    fun supports(category: EventCategory) = metric == null || when (category) {
+        EventCategory.CALIBRATION, EventCategory.COMPARISONS -> metric == Metric.BLOOD_PRESSURE
+        EventCategory.STANDING -> metric == Metric.HEART_RATE
+        EventCategory.MONITORING -> metric == Metric.SPO2
+        else -> true
+    }
+
+    fun supports(result: ResultFilter) = when (result) {
+        ResultFilter.ALL -> true
+        ResultFilter.UNCERTAIN -> metric == null || metric == Metric.SPO2 ||
+            (source != Source.AUTOMATIC && (metric == Metric.BLOOD_PRESSURE || metric == Metric.ECG))
+        ResultFilter.CONFIRMED -> source != Source.AUTOMATIC && (metric == null || metric == Metric.BLOOD_PRESSURE)
+        else -> source != Source.AUTOMATIC && (metric == null || metric == Metric.ECG)
+    }
+
+    fun compatible() = copy(
+        category = if (supports(category)) category else EventCategory.ALL,
+        result = if (supports(result)) result else ResultFilter.ALL,
+    )
+}
 
 internal val AlertEntity.metric: Metric
     get() = when {

@@ -4,12 +4,8 @@
 package com.heartline.phone.ui.history
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -19,7 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.AlertDialog
@@ -58,7 +53,6 @@ import com.heartline.phone.data.RecordRepository
 import com.heartline.phone.data.SettingsRepository
 import com.heartline.phone.notify.PhoneNotifier
 import com.heartline.phone.ui.components.CardRow
-import com.heartline.phone.ui.components.Chip
 import com.heartline.phone.ui.components.IconBadge
 import com.heartline.phone.ui.components.LinkButton
 import com.heartline.phone.ui.components.ReachabilityScaffold
@@ -115,9 +109,8 @@ fun HistoryRoute(
     val bp = koinInject<BpDao>()
     val settings = koinInject<SettingsRepository>()
     val today = today()
-    var end by rememberSaveable { mutableStateOf<LocalDate?>(null) }
-    var days by rememberSaveable { mutableIntStateOf(30) }
-    val period = Period(end ?: today.end, days, today.zone)
+    var dates by rememberSaveable { mutableStateOf(DateFilter.recentHistory) }
+    val period = dates.period(today)
     var metricFilter by rememberSaveable(metric) { mutableStateOf(metric) }
     var source by rememberSaveable { mutableStateOf(Source.ALL) }
     var result by rememberSaveable { mutableStateOf(ResultFilter.ALL) }
@@ -147,31 +140,26 @@ fun HistoryRoute(
         }
         pages.collectAsStateWithLifecycle(null).value
     }
-    key(period, filter) {
-        HistoryScreen(
-            period, today.end, state?.getOrNull(), filter, state?.isFailure == true,
-            onFilter = {
-                metricFilter = it.metric
-                source = it.source
-                result = it.result
-                notifications = it.alertsOnly
-                category = it.category
-            },
-            onPeriod = { date, span ->
-                end = date
-                days = span
-            },
-            onOpenRecord = onOpenRecord,
-            onOpenAlert = onOpenAlert,
-            onMarkAllAlerts = onMarkAllAlerts,
-            onReports = { onReports(metricFilter) },
-            onRetry = { retry++ },
-            onBack = onBack,
-        )
-    }
+    HistoryScreen(
+        period, today.end, state?.getOrNull(), filter, state?.isFailure == true,
+        onFilter = {
+            metricFilter = it.metric
+            source = it.source
+            result = it.result
+            notifications = it.alertsOnly
+            category = it.category
+        },
+        dates = dates,
+        onPeriod = { dates = it },
+        onOpenRecord = onOpenRecord,
+        onOpenAlert = onOpenAlert,
+        onMarkAllAlerts = onMarkAllAlerts,
+        onReports = { onReports(metricFilter) },
+        onRetry = { retry++ },
+        onBack = onBack,
+    )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HistoryScreen(
     period: Period,
@@ -180,7 +168,8 @@ internal fun HistoryScreen(
     filter: HistoryFilter,
     failed: Boolean = false,
     onFilter: (HistoryFilter) -> Unit = {},
-    onPeriod: (LocalDate?, Int) -> Unit = { _, _ -> },
+    dates: DateFilter = DateFilter(period.days, period.end.takeUnless { it == today && period.days == 30 }),
+    onPeriod: (DateFilter) -> Unit = {},
     onOpenRecord: (Metric, String) -> Unit = { _, _ -> },
     onOpenAlert: (String) -> Unit = {},
     onMarkAllAlerts: (List<String>) -> Unit = {},
@@ -191,56 +180,26 @@ internal fun HistoryScreen(
     val colors = HeartlineTheme.colors
     val context = LocalContext.current
     val resources = context.resources
-    var choose by rememberSaveable { mutableStateOf<String?>(null) }
-    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+    val selection = FilterSelection(dates, filter)
+    fun apply(next: FilterSelection) {
+        onPeriod(next.dates)
+        onFilter(requireNotNull(next.history))
+    }
+    var expanded by rememberSaveable(period, filter) { mutableStateOf<String?>(null) }
     val selected = expanded?.let { k -> page?.rows?.values?.asSequence()?.flatten()?.find { it.key == k } }
     if (selected != null) ReadingsDialog(selected, period, page?.fahrenheit == true) { expanded = null }
-    when (choose) {
-        "calendar" -> DateDialog(period.end, today, { choose = null }) { date -> onPeriod(date, 1) }
-        "events" -> ChoiceDialog(
-            R.string.events_all, EventCategory.entries, filter.category, { it.label }, { choose = null },
-        ) { onFilter(HistoryFilter(filter.metric, Source.ALL, ResultFilter.ALL, it == EventCategory.UNREAD, it)) }
-        "source" -> ChoiceDialog(
-            R.string.timeline_source, Source.entries, filter.source, { it.label }, { choose = null },
-        ) { onFilter(filter.copy(source = it)) }
-        "result" -> ChoiceDialog(
-            R.string.timeline_result, ResultFilter.entries, filter.result, { it.label }, { choose = null },
-        ) { onFilter(filter.copy(result = it)) }
-    }
     ReachabilityScaffold(
         title = stringResource(R.string.tab_history),
         subtitle = period.label(),
         onBack = onBack,
         actions = {
-            IconButton(onClick = { choose = "calendar" }) { Icon(Icons.Rounded.CalendarMonth, stringResource(R.string.timeline_day)) }
-            IconButton(onClick = onReports) { Icon(Icons.Rounded.Insights, stringResource(R.string.timeline_reports)) }
+            FilterActions(selection, today, ::apply)
+            IconButton(onClick = onReports) { Icon(Icons.Rounded.Insights, stringResource(R.string.timeline_reports), tint = colors.onBackground) }
         },
-        listState = rememberLazyListState(),
+        listState = key(period, filter) { rememberLazyListState() },
     ) {
         item {
-            FlowRow(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (listOf(null) + Metric.entries).forEach { metric ->
-                        Chip(stringResource(metric?.label ?: R.string.timeline_metrics), filter.metric == metric) {
-                            onFilter(HistoryFilter(metric, Source.ALL, ResultFilter.ALL, filter.alertsOnly))
-                        }
-                    }
-                }
-                Chip(stringResource(filter.category.label), filter.category != EventCategory.ALL) { choose = "events" }
-                Chip(stringResource(R.string.alerts_title), filter.alertsOnly) {
-                    onFilter(filter.copy(source = Source.ALL, result = ResultFilter.ALL, alertsOnly = !filter.alertsOnly, category = EventCategory.ALL))
-                }
-                if (!filter.alertsOnly) {
-                    Chip(stringResource(filter.source.label), filter.source != Source.ALL) { choose = "source" }
-                    Chip(stringResource(filter.result.label), filter.result != ResultFilter.ALL) { choose = "result" }
-                }
-                if (period.end != today || period.days != 30) {
-                    LinkButton(stringResource(R.string.timeline_recent), { onPeriod(null, 30) })
-                }
-                if (filter != HistoryFilter(null, Source.ALL, ResultFilter.ALL)) {
-                    LinkButton(stringResource(R.string.timeline_reset), { onFilter(HistoryFilter(null, Source.ALL, ResultFilter.ALL)) })
-                }
-            }
+            FilterStrip(filter.metric, selection, { onFilter(filter.copy(metric = it).compatible()) }, { apply(selection.reset()) })
         }
         if (page == null) {
             item { LoadStatus(failed, onRetry) }
@@ -265,7 +224,7 @@ internal fun HistoryScreen(
                 items(rows, key = { it.key }) { row ->
                     val alert = row.alert
                     if (alert != null) {
-                        RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
+                        RoundedCard(Modifier.animateItem().gutter(), contentPadding = 0.dp) {
                             CardRow(
                                 title = PhoneNotifier.title(context, alert.toHealthAlert()),
                                 subtitle = listOfNotNull(
@@ -297,7 +256,7 @@ internal fun HistoryScreen(
                         val subtitle = cuff?.let {
                             "$time · " + stringResource(R.string.timeline_cuff_compare, it.cuffSystolic, it.cuffDiastolic, it.watchSystolic, it.watchDiastolic)
                         } ?: time
-                        RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
+                        RoundedCard(Modifier.animateItem().gutter(), contentPadding = 0.dp) {
                             CardRow(
                                 title = stringResource(title),
                                 subtitle = subtitle,
@@ -323,7 +282,7 @@ internal fun HistoryScreen(
                         val count = pluralStringResource(R.plurals.timeline_auto_count, row.automatic.size, row.automatic.size)
                         "$count · $span"
                     }
-                    RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
+                    RoundedCard(Modifier.animateItem().gutter(), contentPadding = 0.dp) {
                         CardRow(
                             stringResource(row.metric.label),
                             subtitle = "$value\n$summary",
@@ -338,7 +297,7 @@ internal fun HistoryScreen(
             }
             page.previous?.let { older ->
                 item {
-                    TonalPillButton(stringResource(R.string.timeline_older, older.displayDate()), { onPeriod(older, 30) }, Modifier.gutter())
+                    TonalPillButton(stringResource(R.string.timeline_older, older.displayDate()), { onPeriod(DateFilter(30, older)) }, Modifier.gutter())
                 }
             }
         }

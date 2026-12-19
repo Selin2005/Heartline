@@ -156,6 +156,7 @@ internal fun EcgReportData.pages(): Sequence<EcgReportData> = sequence {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExportOptions(snapshot: ExportSnapshot, close: () -> Unit, next: (ExportSnapshot) -> Unit) {
     val context = LocalContext.current
@@ -171,11 +172,14 @@ internal fun ExportOptions(snapshot: ExportSnapshot, close: () -> Unit, next: (E
     var excluded by remember { mutableStateOf(emptySet<String>()) }
     var waves by remember { mutableStateOf(true) }
     var expanded by remember { mutableStateOf<Metric?>(null) }
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = close,
-        title = { Text("Report contents") },
-        text = {
-            LazyColumn {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = com.heartline.phone.ui.theme.HeartlineTheme.colors.surface,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Text("Report contents", style = MaterialTheme.typography.titleLarge)
+            LazyColumn(Modifier.weight(1f, fill = false)) {
                 item {
                     Text(snapshot.period.label())
                     SelectRows("All results", snapshot.rows, excluded) { excluded = it }
@@ -202,12 +206,12 @@ internal fun ExportOptions(snapshot: ExportSnapshot, close: () -> Unit, next: (E
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { next(snapshot.excluding(excluded).copy(waves = waves)) }, enabled = snapshot.rows.any { it.key !in excluded }) { Text("Continue") }
-        },
-        dismissButton = { TextButton(onClick = close) { Text(context.getString(android.R.string.cancel)) } },
-    )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = close) { Text(context.getString(android.R.string.cancel)) }
+                TextButton(onClick = { next(snapshot.excluding(excluded).copy(waves = waves)) }, enabled = snapshot.rows.any { it.key !in excluded }) { Text("Continue") }
+            }
+        }
+    }
 }
 
 @Composable

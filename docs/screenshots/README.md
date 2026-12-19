@@ -14,7 +14,7 @@ Regenerate with `./gradlew recordPaparazziDebug` and `python3 tools/screenshots/
 | [**ECG**](phone/ecg/README.md) | [<img src="phone/ecg/ecg_home_light.png" width="120" alt="">](phone/ecg/README.md) | 8 |
 | [**Blood pressure**](phone/blood-pressure/README.md) | [<img src="phone/blood-pressure/bp_home_light.png" width="120" alt="">](phone/blood-pressure/README.md) | 8 |
 | [**Heart rate**](phone/heart-rate/README.md) | [<img src="phone/heart-rate/heart_rate_light.png" width="120" alt="">](phone/heart-rate/README.md) | 12 |
-| [**Hostory**](phone/hostory/README.md) | [<img src="phone/hostory/alerts_postural_light.png" width="120" alt="">](phone/hostory/README.md) | 3 |
+| [**Hostory**](phone/hostory/README.md) | [<img src="phone/hostory/alerts_postural_light.png" width="120" alt="">](phone/hostory/README.md) | 5 |
 | [**SpO₂, temperature and stress**](phone/more-measurements/README.md) | [<img src="phone/more-measurements/spo2_light.png" width="120" alt="">](phone/more-measurements/README.md) | 3 |
 | [**Body composition**](phone/body-composition/README.md) | [<img src="phone/body-composition/body_composition_light.png" width="120" alt="">](phone/body-composition/README.md) | 3 |
 | [**Settings, updates and sharing**](phone/settings/README.md) | [<img src="phone/settings/settings_light.png" width="120" alt="">](phone/settings/README.md) | 26 |

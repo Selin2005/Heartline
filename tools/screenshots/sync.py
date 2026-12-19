@@ -108,6 +108,8 @@ PHONE = [
     ]),
     ("hostory", "Hostory", "Measurements and health notifications with filters by metric and date.", [
         ("alerts_postural", "Measurements and notifications together"),
+        ("history_filters", "Advanced filters"),
+        ("report_filters", "Report filters"),
         ("monitoring_history", "Daily monitoring activity"),
         ("alerts", "Notifications filter"),
     ]),

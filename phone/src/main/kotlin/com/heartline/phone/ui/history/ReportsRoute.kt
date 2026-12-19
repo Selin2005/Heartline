@@ -3,8 +3,6 @@
 
 package com.heartline.phone.ui.history
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
@@ -33,7 +31,6 @@ import com.heartline.phone.data.RecordRepository
 import com.heartline.phone.data.SettingsRepository
 import com.heartline.phone.ui.components.CardRow
 import com.heartline.phone.ui.components.CardTitle
-import com.heartline.phone.ui.components.Chip
 import com.heartline.phone.ui.components.LinkButton
 import com.heartline.phone.ui.components.PillButton
 import com.heartline.phone.ui.components.ReachabilityScaffold
@@ -76,13 +73,10 @@ fun ReportsRoute(
     }
     val settings = koinInject<SettingsRepository>()
     val now = today()
-    var end by rememberSaveable { mutableStateOf(weekEnd?.let(LocalDate::ofEpochDay)) }
-    var days by rememberSaveable { mutableIntStateOf(7) }
+    var dates by rememberSaveable(weekEnd) { mutableStateOf(DateFilter(7, weekEnd?.let(LocalDate::ofEpochDay))) }
     var selected by rememberSaveable { mutableStateOf(metric) }
-    var chooseDate by rememberSaveable { mutableStateOf(false) }
-    var chooseMetric by rememberSaveable { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    val period = Period(end ?: now.end, days, now.zone)
+    val period = dates.period(now)
     val result = key(period, selected, retry) {
         remember {
             val filter = selected
@@ -113,46 +107,69 @@ fun ReportsRoute(
     }
     val report = result?.getOrNull()?.first
     val snapshot = result?.getOrNull()?.second
-    if (chooseDate) DateDialog(period.end, now.end, { chooseDate = false }) { end = it; chooseDate = false }
-    if (chooseMetric) ChoiceDialog(
-        R.string.timeline_metric, listOf(null) + Metric.entries, selected,
-        { it?.label ?: R.string.timeline_metrics }, { chooseMetric = false },
-    ) { selected = it; chooseMetric = false }
+    ReportsScreen(
+        dates, now, selected, report,
+        failed = result?.isFailure == true,
+        changeDates = { dates = it },
+        select = { selected = it },
+        export = snapshot?.takeIf { it.rows.isNotEmpty() }?.let { { exporting = it } },
+        onHistory = onHistory,
+        onOpenPostural = onOpenPostural,
+        onRetry = { retry++ },
+        onBack = onBack,
+    )
+}
+
+@Composable
+internal fun ReportsScreen(
+    dates: DateFilter,
+    now: Period,
+    selected: Metric?,
+    report: HealthReport?,
+    failed: Boolean,
+    changeDates: (DateFilter) -> Unit,
+    select: (Metric?) -> Unit,
+    export: (() -> Unit)?,
+    onHistory: (Metric?) -> Unit,
+    onOpenPostural: () -> Unit,
+    onRetry: () -> Unit,
+    onBack: (() -> Unit)?,
+) {
+    val selection = FilterSelection(dates)
+    val period = dates.period(now)
     ReachabilityScaffold(
         title = stringResource(R.string.tab_reports),
         subtitle = period.label(),
         onBack = onBack,
         actions = {
-            if (snapshot != null && snapshot.rows.isNotEmpty()) ShareAction { exporting = snapshot }
+            FilterActions(selection, now.end) { changeDates(it.dates) }
+            if (export != null) ShareAction(export)
         },
     ) {
         item {
-            FlowRow(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (n in listOf(1, 7, 30)) Chip(if (n == 1) "1 day" else "$n days", days == n) { days = n }
-                Chip(stringResource(selected?.label ?: R.string.timeline_metrics), selected != null) { chooseMetric = true }
-                LinkButton(stringResource(R.string.timeline_day), { chooseDate = true })
-            }
+            FilterStrip(selected, selection, select) { changeDates(selection.reset().dates) }
         }
-        if (report == null) item { LoadStatus(result?.isFailure == true) { retry++ } }
+        if (report == null) item { LoadStatus(failed, onRetry) }
         else {
             item {
                 RoundedCard(Modifier.gutter()) {
-                    CardTitle(report.title)
-                    report.header.forEach { Caption(it) }
+                    CardTitle(if (selected == null) report.title else stringResource(R.string.timeline_overview))
+                    // The date range is already displayed in the page header.
+                    report.header.drop(1).forEach { Caption(it) }
                     if (!report.hasData) Caption(stringResource(R.string.timeline_empty))
                 }
             }
             report.sections.forEach { section ->
-                item {
-                    RoundedCard(Modifier.gutter(), onClick = { onHistory(section.metric) }) {
+                item(key = section.metric) {
+                    RoundedCard(Modifier.animateItem().gutter(), onClick = { onHistory(section.metric) }) {
                         CardTitle(section.title)
                         section.lines.forEach { Caption(it) }
                         LinkButton(stringResource(R.string.action_view_all), { onHistory(section.metric) })
                     }
                 }
             }
-            if (snapshot != null && snapshot.rows.isNotEmpty()) item {
-                PillButton("Choose report contents", { exporting = snapshot }, Modifier.gutter())
+            if (export != null) item {
+                PillButton("Choose report contents", export, Modifier.gutter())
             }
             if (selected == null || selected == Metric.HEART_RATE) item {
                 TonalPillButton(stringResource(R.string.postural_report_title), onOpenPostural, Modifier.gutter())

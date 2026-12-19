@@ -3,6 +3,9 @@
 
 package com.heartline.phone
 
+import com.heartline.phone.ui.history.DateFilter
+import com.heartline.phone.ui.history.FilterSelection
+import com.heartline.phone.ui.history.EventCategory
 import com.heartline.phone.ui.history.ExportSnapshot
 import com.heartline.shared.model.RecordSummary
 import com.heartline.shared.model.GuidanceReason
@@ -26,6 +29,61 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 class HistoryEventsTest {
+    @Test
+    fun metricChangesPreserveCompatibleFiltersOnly() {
+        val ecg = HistoryFilter(Metric.ECG, Source.MANUAL, ResultFilter.SINUS)
+        assertEquals(ecg, ecg.compatible())
+        val oxygen = ecg.copy(metric = Metric.SPO2).compatible()
+        assertEquals(Source.MANUAL, oxygen.source)
+        assertEquals(ResultFilter.ALL, oxygen.result)
+        assertEquals(EventCategory.ALL, oxygen.copy(category = EventCategory.STANDING).compatible().category)
+        assertEquals(EventCategory.MONITORING, oxygen.copy(category = EventCategory.MONITORING).compatible().category)
+    }
+
+    @Test
+    fun clearKeepsTheMetricAndDateOnlyClearKeepsOtherFilters() {
+        val history = HistoryFilter(Metric.SPO2, Source.MANUAL, ResultFilter.UNCERTAIN)
+        val filters = FilterSelection(DateFilter.recentHistory, history)
+        val draft = filters.pickDate(LocalDate.of(2026, 12, 19))
+        assertEquals(2, filters.count)
+        assertEquals(3, draft.count)
+        assertEquals(filters, draft.clearDate())
+        assertEquals(0, draft.reset().count)
+        assertEquals(Metric.SPO2, draft.reset().history?.metric)
+        assertEquals(DateFilter.recentHistory, draft.reset().dates)
+    }
+
+    @Test
+    fun unreadIsOneFilterAndReportResetRestoresRollingWeek() {
+        val unread = HistoryFilter(null, Source.ALL, ResultFilter.ALL, true, EventCategory.UNREAD)
+        assertEquals(1, FilterSelection(DateFilter.recentHistory, unread).count)
+        val report = FilterSelection(DateFilter(30)).pickDate(LocalDate.of(2026, 12, 19))
+        assertEquals(DateFilter(30), report.clearDate().dates)
+        assertEquals(FilterSelection(DateFilter(7)), report.reset())
+        assertEquals(0, report.reset().count)
+    }
+
+    @Test
+    fun clearingReportDatePreservesSpanAndFollowsMidnight() {
+        val today = Period(LocalDate.of(2026, 12, 19), 1, ZoneOffset.UTC)
+        for (span in listOf(1, 7, 30)) {
+            val pinned = DateFilter(span, today.end.minusDays(42))
+            val cleared = pinned.clearDate()
+            assertEquals(today.copy(days = span), cleared.period(today))
+            val tomorrow = today.copy(end = today.end.plusDays(1))
+            assertEquals(tomorrow.end, cleared.period(tomorrow).end)
+            assertEquals(today.end.minusDays(42), pinned.period(tomorrow).end)
+        }
+    }
+
+    @Test
+    fun recentHistoryRestoresThirtyDaysIncludingToday() {
+        val today = Period(LocalDate.of(2026, 12, 19), 1, ZoneOffset.UTC)
+        val recent = DateFilter.recentHistory.period(today)
+        assertEquals(today.end.minusDays(29), recent.start)
+        assertEquals(today.end, recent.end)
+    }
+
     @Test
     fun filtersKeepReadAndUnreadNotificationsWithinTheirMetrics() {
         val period = Period(LocalDate.of(2026, 12, 19), 1, ZoneOffset.UTC)

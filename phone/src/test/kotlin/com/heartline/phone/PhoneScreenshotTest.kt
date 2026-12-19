@@ -3,6 +3,7 @@
 
 package com.heartline.phone
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -26,6 +27,13 @@ import com.heartline.phone.data.AlertEntity
 import com.heartline.phone.ui.history.HistoryFilter
 import com.heartline.phone.ui.history.HistoryPage
 import com.heartline.phone.ui.history.HistoryScreen
+import com.heartline.phone.ui.history.FilterPanel
+import com.heartline.phone.ui.history.FilterSelection
+import com.heartline.phone.ui.history.ReportsScreen
+import com.heartline.phone.ui.history.ReportInputs
+import com.heartline.phone.ui.history.Timeline
+import com.heartline.phone.ui.history.buildReport
+import com.heartline.phone.ui.history.DateFilter
 import com.heartline.phone.ui.history.Period
 import com.heartline.phone.ui.history.ResultFilter
 import com.heartline.phone.ui.history.Source
@@ -269,6 +277,36 @@ class PhoneScreenshotTest(private val theme: String) {
 
     @Test fun measureResultOxygenGuidance() = shot("measure_result_oxygen_guidance") {
         Measure(measuring(Metric.SPO2, com.heartline.phone.measure.MeasureStep.RESULT, 1f, summary = com.heartline.shared.model.RecordSummary.Spo2(88, 65, false)))
+    }
+
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test fun historyFilters() = shot("history_filters") {
+        val history = HistoryFilter(Metric.SPO2, Source.MANUAL, ResultFilter.UNCERTAIN)
+        androidx.compose.material3.Surface(color = HeartlineTheme.colors.background) {
+            Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+                    androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                        androidx.compose.material3.BottomSheetDefaults.DragHandle()
+                        FilterPanel(FilterSelection(DateFilter.recentHistory, history), LocalDate.of(2026, 9, 24)) {}
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun reportFilters() = shot("report_filters") {
+        val day = LocalDate.of(2026, 9, 24)
+        val dates = DateFilter(7, day)
+        val now = Period(day.plusDays(2), 1, ZoneOffset.UTC)
+        val oxygen = List(48) { i ->
+            com.heartline.phone.data.Spo2SampleEntity(
+                dates.period(now).from + i * 3600000L, 96 + i % 3, com.heartline.shared.hr.HrContext.SLEEP, false,
+            )
+        }
+        val report = ReportInputs(Timeline(oxygen = oxygen)).buildReport(
+            androidx.compose.ui.platform.LocalContext.current.resources, dates.period(now), Metric.SPO2, emptyList(), false,
+        )
+        ReportsScreen(dates, now, Metric.SPO2, report, false, {}, {}, {}, {}, {}, {}, null)
     }
 
     @Test fun monitoringHistory() = shot("monitoring_history") {

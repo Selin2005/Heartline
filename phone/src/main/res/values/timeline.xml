@@ -12,7 +12,7 @@
     <string name="timeline_other_ecg">Other ECG results</string>
     <string name="timeline_day">Choose date</string>
     <string name="timeline_reports">Reports</string>
-    <string name="timeline_recent">Latest 30 days</string>
+    <string name="timeline_clear_date">Clear date</string>
     <string name="timeline_reset">Clear filters</string>
     <string name="timeline_empty">No readings in this period</string>
     <string name="timeline_empty_hint">Choose another date or clear the filters.</string>
@@ -55,7 +55,7 @@
     <string name="timeline_week">Weekly summary</string>
     <string name="timeline_overview">Health overview</string>
     <string name="timeline_compared">Compared with %1$s</string>
-    <string name="timeline_count">%1$d measurements on %2$d of %3$d days</string>
+    <string name="timeline_count">%1$d manual measurements on %2$d of %3$d days</string>
     <string name="timeline_goals">Check-ins completed on %1$d of %2$d days</string>
     <string name="timeline_ambient">Ambient %1$s</string>
     <string name="timeline_fat">%1$.1f%% body fat</string>
@@ -80,4 +80,15 @@
     <string name="timeline_oxygen_attempt">Blood oxygen check</string>
     <string name="timeline_stand_probe">Heart rate after getting up</string>
     <string name="timeline_cuff_compare">Cuff %1$d/%2$d · Watch %3$d/%4$d mmHg</string>
+    <string name="filters_title">Filters</string>
+    <string name="filter_range">Date range</string>
+    <string name="filter_event">Event type</string>
+    <string name="filter_all">All</string>
+    <string name="filter_notifications">Notifications only</string>
+    <string name="filter_latest">Last %1$d days</string>
+    <string name="filter_today">Today</string>
+    <string name="filter_until">%1$d days through %2$s</string>
+    <string name="filter_clear">Clear</string>
+    <string name="filter_reset">Reset</string>
+    <string name="filter_apply">Apply filters</string>
 </resources>
