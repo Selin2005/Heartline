@@ -77,7 +77,7 @@ fun HomeScreen(
     }
     ReachabilityScaffold(
         title = homeGreeting(state),
-        subtitle = connectedName?.let { stringResource(R.string.home_watch_connected, it) },
+        subtitle = connectedName?.let { stringResource(R.string.home_watch_connected, it.substringBeforeLast(" (")) },
         listState = listState,
         actions = {
             IconButton(onClick = onAlerts) {
@@ -91,15 +91,7 @@ fun HomeScreen(
             item { WatchLinkCard(watchLink, onRetry = onWatchRetry, onOpenWatch = onOpenWatch, modifier = Modifier.gutter()) }
         }
         today?.let { content -> item { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() } } }
-        onMeasure?.let { measure ->
-            item {
-                var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-                com.heartline.phone.ui.components.PillButton(stringResource(R.string.dash_measure_now), { open = true }, Modifier.gutter())
-                if (open) com.heartline.phone.ui.history.ChoiceDialog(
-                    R.string.dash_measure_now, Metric.entries, Metric.HEART_RATE, { it.label }, { open = false },
-                ) { open = false; measure(it) }
-            }
-        }
+
         updateReady?.let { version ->
             item {
                 RoundedCard(Modifier.gutter()) {
@@ -123,7 +115,18 @@ fun HomeScreen(
                 }
             }
         }
-        item { com.heartline.phone.ui.components.SectionHeader(stringResource(R.string.dash_health)) }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                com.heartline.phone.ui.components.SectionHeader(stringResource(R.string.dash_health), Modifier.weight(1f))
+                onMeasure?.let { measure ->
+                    var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+                    com.heartline.phone.ui.components.LinkButton(stringResource(R.string.dash_measure_now), { open = true }, Modifier.gutter())
+                    if (open) com.heartline.phone.ui.history.ChoiceDialog(
+                        R.string.dash_measure_now, Metric.entries, Metric.HEART_RATE, { it.label }, { open = false },
+                    ) { open = false; measure(it) }
+                }
+            }
+        }
         item {
             MetricCard(
                 Metric.ECG,

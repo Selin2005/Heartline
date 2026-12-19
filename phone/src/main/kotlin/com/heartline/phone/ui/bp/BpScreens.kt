@@ -264,42 +264,8 @@ fun BpHomeScreen(
                     }
                 }
             }
-            item { SectionHeader(stringResource(R.string.bp_history)) }
-            item {
-                RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
-                    val rows = state.readings.take(8)
-                    rows.forEachIndexed { i, r ->
-                        CardRow(
-                            "${r.systolic}/${r.diastolic} ${stringResource(R.string.unit_mmhg)}",
-                            onClick = onReading?.let { open -> { open(r.id) } },
-                            subtitle = listOfNotNull(
-                                r.date,
-                                r.time,
-                                r.uncertainty?.let { "±$it" },
-                                r.pulse?.let { stringResource(R.string.bp_pulse, it) },
-                                stringResource(R.string.bp_tag_beyond).takeIf { r.beyondCalibration && !r.confirmed },
-                                stringResource(R.string.bp_tag_confirmed).takeIf { r.confirmed },
-                                stringResource(R.string.bp_tag_refined).takeIf { r.refined },
-                                stringResource(R.string.bp_tag_precise).takeIf { r.channels?.contains("ECG_PTT") == true || r.channels?.contains("PAT") == true },
-                            ).joinToString(" · "),
-                            leading = {
-                                Box(Modifier.size(10.dp).clip(CircleShape).background(if (r.wideRange) colors.onSurfaceVariant else colors.bpCategory(r.category)))
-                            },
-                            trailing = {
-                                Text(
-                                    stringResource(if (r.wideRange) R.string.bp_tag_wide else r.category.label),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            },
-                            showDivider = i < rows.lastIndex,
-                            dividerStart = 46.dp,
-                        )
-                    }
-                }
-            }
         }
-        onHistory?.let { open -> item { TonalPillButton(stringResource(R.string.action_view_all), open, Modifier.gutter()) } }
+        onHistory?.let { open -> item { TonalPillButton(stringResource(R.string.tab_history), open, Modifier.gutter()) } }
         item {
             Text(
                 stringResource(R.string.bp_disclaimer),

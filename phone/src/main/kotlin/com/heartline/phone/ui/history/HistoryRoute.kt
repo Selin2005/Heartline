@@ -3,6 +3,9 @@
 
 package com.heartline.phone.ui.history
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -54,7 +57,6 @@ import com.heartline.phone.data.HeartRepository.Companion.toProbe
 import com.heartline.phone.data.RecordRepository
 import com.heartline.phone.data.SettingsRepository
 import com.heartline.phone.notify.PhoneNotifier
-import com.heartline.phone.ui.metric.spo2OutcomeText
 import com.heartline.phone.ui.components.CardRow
 import com.heartline.phone.ui.components.Chip
 import com.heartline.phone.ui.components.IconBadge
@@ -103,7 +105,7 @@ fun HistoryRoute(
     onOpenRecord: (Metric, String) -> Unit,
     onReports: (Metric?) -> Unit,
     onOpenAlert: (String) -> Unit,
-    onMarkAllAlerts: () -> Unit = {},
+    onMarkAllAlerts: (List<String>) -> Unit = {},
     alertsOnly: Boolean = false,
     metric: Metric? = null,
     onBack: (() -> Unit)? = null,
@@ -120,7 +122,8 @@ fun HistoryRoute(
     var source by rememberSaveable { mutableStateOf(Source.ALL) }
     var result by rememberSaveable { mutableStateOf(ResultFilter.ALL) }
     var notifications by rememberSaveable(alertsOnly) { mutableStateOf(alertsOnly) }
-    val filter = HistoryFilter(metricFilter, source, result, notifications)
+    var category by rememberSaveable { mutableStateOf(EventCategory.ALL) }
+    val filter = HistoryFilter(metricFilter, source, result, notifications, category)
     var retry by remember { mutableIntStateOf(0) }
     // A changed filter must never show the prior date or metric under a new heading.
     val state = key(period, filter, retry) {
@@ -152,6 +155,7 @@ fun HistoryRoute(
                 source = it.source
                 result = it.result
                 notifications = it.alertsOnly
+                category = it.category
             },
             onPeriod = { date, span ->
                 end = date
@@ -179,7 +183,7 @@ internal fun HistoryScreen(
     onPeriod: (LocalDate?, Int) -> Unit = { _, _ -> },
     onOpenRecord: (Metric, String) -> Unit = { _, _ -> },
     onOpenAlert: (String) -> Unit = {},
-    onMarkAllAlerts: () -> Unit = {},
+    onMarkAllAlerts: (List<String>) -> Unit = {},
     onReports: () -> Unit = {},
     onRetry: () -> Unit = {},
     onBack: (() -> Unit)? = null,
@@ -193,13 +197,9 @@ internal fun HistoryScreen(
     if (selected != null) ReadingsDialog(selected, period, page?.fahrenheit == true) { expanded = null }
     when (choose) {
         "calendar" -> DateDialog(period.end, today, { choose = null }) { date -> onPeriod(date, 1) }
-        "metric" -> ChoiceDialog(
-            R.string.timeline_metric,
-            listOf(null) + Metric.entries,
-            filter.metric,
-            { it?.label ?: R.string.timeline_metrics },
-            { choose = null },
-        ) { onFilter(filter.copy(metric = it, result = ResultFilter.ALL)) }
+        "events" -> ChoiceDialog(
+            R.string.events_all, EventCategory.entries, filter.category, { it.label }, { choose = null },
+        ) { onFilter(HistoryFilter(filter.metric, Source.ALL, ResultFilter.ALL, it == EventCategory.UNREAD, it)) }
         "source" -> ChoiceDialog(
             R.string.timeline_source, Source.entries, filter.source, { it.label }, { choose = null },
         ) { onFilter(filter.copy(source = it)) }
@@ -218,10 +218,17 @@ internal fun HistoryScreen(
         listState = rememberLazyListState(),
     ) {
         item {
-            FlowRow(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(stringResource(filter.metric?.label ?: R.string.timeline_metrics), filter.metric != null) { choose = "metric" }
+            FlowRow(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (listOf(null) + Metric.entries).forEach { metric ->
+                        Chip(stringResource(metric?.label ?: R.string.timeline_metrics), filter.metric == metric) {
+                            onFilter(HistoryFilter(metric, Source.ALL, ResultFilter.ALL, filter.alertsOnly))
+                        }
+                    }
+                }
+                Chip(stringResource(filter.category.label), filter.category != EventCategory.ALL) { choose = "events" }
                 Chip(stringResource(R.string.alerts_title), filter.alertsOnly) {
-                    onFilter(filter.copy(source = Source.ALL, result = ResultFilter.ALL, alertsOnly = !filter.alertsOnly))
+                    onFilter(filter.copy(source = Source.ALL, result = ResultFilter.ALL, alertsOnly = !filter.alertsOnly, category = EventCategory.ALL))
                 }
                 if (!filter.alertsOnly) {
                     Chip(stringResource(filter.source.label), filter.source != Source.ALL) { choose = "source" }
@@ -239,7 +246,11 @@ internal fun HistoryScreen(
             item { LoadStatus(failed, onRetry) }
         } else {
             if (filter.alertsOnly && page.rows.values.any { day -> day.any { it.alert?.read == false } }) {
-                item { LinkButton(stringResource(R.string.inbox_mark_read), onMarkAllAlerts, Modifier.gutter()) }
+                item {
+                    LinkButton(stringResource(R.string.inbox_mark_read), {
+                        onMarkAllAlerts(page.rows.values.flatten().mapNotNull { it.alert?.takeUnless { alert -> alert.read }?.id })
+                    }, Modifier.gutter())
+                }
             }
             if (page.rows.isEmpty()) {
                 item {
@@ -253,7 +264,6 @@ internal fun HistoryScreen(
                 item(key = day.toEpochDay()) { SectionHeader(day.displayDate()) }
                 items(rows, key = { it.key }) { row ->
                     val alert = row.alert
-                    val attempt = row.attempt
                     if (alert != null) {
                         RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
                             CardRow(
@@ -272,18 +282,8 @@ internal fun HistoryScreen(
                         }
                         return@items
                     }
-                    if (attempt != null) {
-                        RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
-                            CardRow(
-                                title = stringResource(R.string.timeline_oxygen_attempt),
-                                subtitle = listOfNotNull(
-                                    displayTime(row.at, period.zone),
-                                    stringResource(spo2OutcomeText(attempt.outcome)),
-                                    attempt.percent?.let { "$it%" },
-                                ).joinToString(" · "),
-                                leading = { IconBadge(row.metric.icon, colors.metric(row.metric)) },
-                            )
-                        }
+                    if (row.attempts.isNotEmpty()) {
+                        MonitoringActivity(row, period)
                         return@items
                     }
                     val cuff = row.cuff
@@ -313,14 +313,15 @@ internal fun HistoryScreen(
                     }
                     val record = row.record
                     val value = record?.summary?.displayValue(resources, page.fahrenheit)
-                        ?: pluralStringResource(R.plurals.timeline_auto_count, row.automatic.size, row.automatic.size)
+                        ?: remember(row, page.fahrenheit) { row.sampleSummary(page.fahrenheit) }
                     val time = displayTime(row.at, period.zone)
                     val summary = if (record != null) {
                         listOfNotNull(time, stringResource(R.string.timeline_manual), record.summary.badge(resources)).joinToString(" · ")
                     } else {
                         val firstTime = displayTime(row.automatic.last().at, period.zone)
                         val span = if (firstTime == time) time else "$firstTime – $time"
-                        "$span · ${stringResource(R.string.timeline_auto)}"
+                        val count = pluralStringResource(R.plurals.timeline_auto_count, row.automatic.size, row.automatic.size)
+                        "$count · $span"
                     }
                     RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
                         CardRow(

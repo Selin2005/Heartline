@@ -4,6 +4,16 @@
 package com.heartline.phone.ui.share
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -114,11 +124,22 @@ internal fun SharePreview(
             Text(stringResource(R.string.review_raw_hint), color = colors.onBackground)
             Text(stringResource(R.string.review_raw_sample), style = MaterialTheme.typography.titleMedium, color = colors.onBackground)
         }
-        page.image?.let {
+        page.image?.let { bitmap ->
+            var scale by remember(bitmap) { mutableFloatStateOf(1f) }
+            var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
+            var size by remember { mutableStateOf(IntSize.Zero) }
+            val transform = rememberTransformableState { zoom, pan, _ ->
+                scale = (scale * zoom).coerceIn(1f, 5f)
+                val x = size.width * (scale - 1f) / 2f
+                val y = size.height * (scale - 1f) / 2f
+                offset = Offset((offset.x + pan.x).coerceIn(-x, x), (offset.y + pan.y).coerceIn(-y, y))
+            }
             Image(
-                it.asImageBitmap(),
+                bitmap.asImageBitmap(),
                 contentDescription = report.summary,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().clipToBounds().onSizeChanged { size = it }
+                    .transformable(transform, canPan = { scale > 1f })
+                    .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
                 contentScale = ContentScale.FillWidth,
             )
         }

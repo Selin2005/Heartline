@@ -117,11 +117,28 @@ private fun RecordSummary.uncertain() = when (this) {
     else -> false
 }
 
+internal enum class EventCategory(val label: Int) {
+    ALL(R.string.events_all), READINGS(R.string.events_readings), MONITORING(R.string.events_monitoring),
+    CALIBRATION(R.string.bp_calibration_title), COMPARISONS(R.string.bp_accuracy_title), STANDING(R.string.timeline_stand_probe),
+    UNREAD(R.string.inbox_unread);
+
+    fun matches(entry: TimelineEntry) = when (this) {
+        ALL -> true
+        READINGS -> entry.record != null || entry.automatic.isNotEmpty()
+        MONITORING -> entry.attempts.isNotEmpty()
+        CALIBRATION -> entry.calibration
+        COMPARISONS -> entry.cuff != null
+        STANDING -> entry.standProbe != null
+        UNREAD -> entry.alert?.read == false
+    }
+}
+
 internal data class HistoryFilter(
     val metric: Metric?,
     val source: Source,
     val result: ResultFilter,
     val alertsOnly: Boolean = false,
+    val category: EventCategory = EventCategory.ALL,
 )
 
 internal val AlertEntity.metric: Metric
@@ -154,7 +171,9 @@ internal fun Map<LocalDate, List<TimelineEntry>>.withEvents(
             }
         }
         if (!filter.alertsOnly && (filter.metric == null || filter.metric == Metric.SPO2)) {
-            attempts.mapTo(items) { TimelineEntry(Metric.SPO2, it.tsMs, attempt = it) }
+            attempts.groupBy { period.date(it.tsMs) }.forEach { (day, checks) ->
+                items.add(TimelineEntry(Metric.SPO2, day.atStartOfDay(period.zone).toInstant().toEpochMilli(), attempts = checks.sortedByDescending { it.tsMs }))
+            }
         }
     }
     if (!filter.alertsOnly && filter.result == ResultFilter.ALL) {
@@ -166,7 +185,9 @@ internal fun Map<LocalDate, List<TimelineEntry>>.withEvents(
             calibrations.distinct().mapTo(items) { TimelineEntry(Metric.BLOOD_PRESSURE, it, calibration = true) }
         }
     }
-    return items.sortedByDescending { it.at }.groupBy { period.date(it.at) }
+    return items.filter(filter.category::matches).sortedByDescending { it.at }
+        .groupBy { period.date(it.at) }
+        .mapValues { (_, rows) -> rows.sortedBy { it.attempts.isNotEmpty() } }
 }
 
 internal data class TimelineEntry(
@@ -175,7 +196,7 @@ internal data class TimelineEntry(
     val record: StoredRecord? = null,
     val automatic: List<Automatic> = emptyList(),
     val alert: AlertEntity? = null,
-    val attempt: Spo2AttemptEntity? = null,
+    val attempts: List<Spo2AttemptEntity> = emptyList(),
     val standProbe: StandProbeEntity? = null,
     val cuff: BpValidationEntity? = null,
     val calibration: Boolean = false,
@@ -183,7 +204,7 @@ internal data class TimelineEntry(
     val key: String get() = when {
         record != null -> "record-${record.id}"
         alert != null -> "alert-${alert.id}"
-        attempt != null -> "oxygen-attempt-$at"
+        attempts.isNotEmpty() -> "activity-$at"
         standProbe != null -> "stand-probe-$at"
         cuff != null -> "comparison-${cuff.id}"
         calibration -> "calibration-$at"

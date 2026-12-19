@@ -24,6 +24,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.heartline.phone.R
+import com.heartline.phone.data.BpDao
+import com.heartline.phone.report.EcgReportBuilder
+import com.heartline.phone.ui.model.RecordFormatter
 import com.heartline.phone.data.BpRepository
 import com.heartline.phone.data.HeartDao
 import com.heartline.phone.data.RecordRepository
@@ -61,6 +64,16 @@ fun ReportsRoute(
     val records = koinInject<RecordRepository>()
     val heart = koinInject<HeartDao>()
     val bp = koinInject<BpRepository>()
+    val dao = koinInject<BpDao>()
+    val formatter = koinInject<RecordFormatter>()
+    val painter = koinInject<EcgReportBuilder>()
+    var exporting by remember { mutableStateOf<ExportSnapshot?>(null) }
+    exporting?.let { snapshot ->
+        ExportOptions(snapshot, { exporting = null }) { selection ->
+            exporting = null
+            share(selection.request(context, records, formatter, painter))
+        }
+    }
     val settings = koinInject<SettingsRepository>()
     val now = today()
     var end by rememberSaveable { mutableStateOf(weekEnd?.let(LocalDate::ofEpochDay)) }
@@ -73,19 +86,33 @@ fun ReportsRoute(
     val result = key(period, selected, retry) {
         remember {
             val filter = selected
+            val all = HistoryFilter(null, Source.ALL, ResultFilter.ALL)
+            val events = combine(
+                heart.alertsBetween(period.from, period.until),
+                heart.attemptsBetween(period.from, period.until),
+                heart.observeStandProbes(period.from, period.until),
+                dao.validationsBetween(period.from, period.until),
+                dao.calibrationsBetween(period.from, period.until),
+            ) { alerts, attempts, probes, cuff, calibrations ->
+                { readings: Timeline ->
+                    readings.inPeriod(period).history(period, all).withEvents(period, all, alerts, attempts, probes, cuff, calibrations).values.flatten()
+                }
+            }
             combine(
                 timeline(records, heart, period.previous.from, period.until),
-                heart.spo2AttemptsSince(period.from),
+                events,
                 bp.validations,
                 bp.calibration,
                 settings.monitor,
-            ) { readings, attempts, checks, calibration, prefs ->
-                val data = ReportInputs(readings, attempts, checks, calibration?.isValid(System.currentTimeMillis()) == true)
-                Result.success(data.buildReport(context.resources, period, filter, prefs.dailyGoal, prefs.temperatureFahrenheit))
+            ) { readings, entries, checks, calibration, prefs ->
+                val rows = entries(readings)
+                val data = ReportInputs(readings, rows.flatMap { it.attempts }, checks, calibration?.isValid(System.currentTimeMillis()) == true)
+                Result.success(data.buildReport(context.resources, period, filter, prefs.dailyGoal, prefs.temperatureFahrenheit) to ExportSnapshot(period, rows, prefs.temperatureFahrenheit))
             }.catch { emit(Result.failure(it)) }.flowOn(Dispatchers.Default)
         }.collectAsStateWithLifecycle(null).value
     }
-    val report = result?.getOrNull()
+    val report = result?.getOrNull()?.first
+    val snapshot = result?.getOrNull()?.second
     if (chooseDate) DateDialog(period.end, now.end, { chooseDate = false }) { end = it; chooseDate = false }
     if (chooseMetric) ChoiceDialog(
         R.string.timeline_metric, listOf(null) + Metric.entries, selected,
@@ -96,9 +123,7 @@ fun ReportsRoute(
         subtitle = period.label(),
         onBack = onBack,
         actions = {
-            if (report?.hasData == true) ShareAction {
-                share(summaryRequest(context, selected?.name ?: "Overview", report.title, report.summary()))
-            }
+            if (snapshot != null && snapshot.rows.isNotEmpty()) ShareAction { exporting = snapshot }
         },
     ) {
         item {
@@ -126,6 +151,9 @@ fun ReportsRoute(
                     }
                 }
             }
+            if (snapshot != null && snapshot.rows.isNotEmpty()) item {
+                PillButton("Choose report contents", { exporting = snapshot }, Modifier.gutter())
+            }
             if (selected == null || selected == Metric.HEART_RATE) item {
                 TonalPillButton(stringResource(R.string.postural_report_title), onOpenPostural, Modifier.gutter())
             }
@@ -135,34 +163,10 @@ fun ReportsRoute(
 }
 
 @Composable
-fun TodayCard(onMeasure: (Metric) -> Unit, onReports: () -> Unit) {
-    val day = today()
-    val records = koinInject<RecordRepository>()
-    val settings = koinInject<SettingsRepository>()
-    val prefs by settings.monitor.collectAsStateWithLifecycle(null)
-    val rows by remember(day) { records.observeRange(day.from, day.until) }.collectAsStateWithLifecycle(emptyList())
-    TodayProgress(prefs?.dailyGoal.orEmpty(), rows.map { it.entity.kind.metric }.toSet(), onMeasure, onReports)
-}
-
-@Composable
-fun TodayProgress(goal: List<Metric>, done: Set<Metric>, onMeasure: (Metric) -> Unit = {}, onReports: () -> Unit = {}) {
-    RoundedCard(Modifier.gutter()) {
-        CardTitle("Today") { LinkButton(stringResource(R.string.tab_reports), onReports) }
-        if (goal.isNotEmpty()) {
-            Caption("${goal.count { it in done }} of ${goal.size} check-ins complete")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                goal.forEach { m -> LinkButton((if (m in done) "✓ " else "") + stringResource(m.label), { onMeasure(m) }) }
-            }
-        }
-    }
-}
-
-@Composable
 fun RecordRoute(
     id: String,
     onBack: () -> Unit,
     share: (ShareRequest) -> Unit,
-    onMetric: (Metric) -> Unit,
     onDelete: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -178,7 +182,7 @@ fun RecordRoute(
     }
     val metric = reading.entity.kind.metric
     val title = stringResource(metric.label)
-    val time = displayInstant(reading.entity.startedAtMs, today().zone)
+    val time = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT).withZone(today().zone).format(java.time.Instant.ofEpochMilli(reading.entity.startedAtMs))
     val f = prefs?.temperatureFahrenheit == true
     val summary = reading.summary
     val lines = listOfNotNull(summary.displayValue(context.resources, f), summary.badge(context.resources)) +
@@ -193,7 +197,7 @@ fun RecordRoute(
                 lines.drop(1).forEach { Caption(it) }
             }
         }
-        item { PillButton(stringResource(R.string.inbox_review, title), { onMetric(metric) }, Modifier.gutter()) }
+        item { Guidance(summary, Modifier.gutter()) }
         if (onDelete != null) item { LinkButton(stringResource(R.string.action_delete), { deleting = true }, Modifier.gutter()) }
     }
     if (deleting && onDelete != null) AlertDialog(

@@ -3,6 +3,10 @@
 
 package com.heartline.phone
 
+import com.heartline.phone.ui.history.ExportSnapshot
+import com.heartline.shared.model.RecordSummary
+import com.heartline.shared.model.GuidanceReason
+import com.heartline.shared.model.guidance
 import com.heartline.phone.data.AlertEntity
 import com.heartline.phone.data.Spo2AttemptEntity
 import com.heartline.phone.ui.history.HistoryFilter
@@ -34,10 +38,36 @@ class HistoryEventsTest {
             .withEvents(period, filter, listOf(rhythm, oxygen), listOf(attempt))
             .values.flatten().map { it.key }
 
-        assertEquals(listOf("alert-oxygen", "oxygen-attempt-${attempt.tsMs}", "alert-rhythm"), rows(default))
+        assertEquals(listOf("alert-oxygen", "alert-rhythm", "activity-${period.from}"), rows(default))
         assertEquals(listOf("alert-rhythm"), rows(default.copy(metric = Metric.HEART_RATE)))
         assertEquals(listOf("alert-rhythm"), rows(default.copy(metric = Metric.ECG)))
         assertEquals(listOf("alert-oxygen"), rows(default.copy(metric = Metric.SPO2, alertsOnly = true)))
         assertEquals(emptyList<String>(), rows(default.copy(source = Source.MANUAL)))
+    }
+
+    @Test
+    fun retriesStayInTheirLocalDayAndAreSelectableAsOneGroup() {
+        val period = Period(LocalDate.of(2026, 12, 19), 2, ZoneOffset.UTC)
+        val filter = HistoryFilter(null, Source.ALL, ResultFilter.ALL)
+        val checks = List(120) { Spo2AttemptEntity(period.from + it, Spo2Outcome.MOVING, null, null) }
+        val last = checks.last().copy(tsMs = period.until - 1)
+        val rows = Timeline().history(period, filter)
+            .withEvents(period, filter, emptyList(), checks + last).values.flatten()
+        assertEquals(2, rows.size)
+        assertEquals(checks.reversed(), rows.last().attempts)
+        val snapshot = ExportSnapshot(period, rows, false)
+        assertEquals(listOf(last), snapshot.excluding(setOf(rows.last().key)).rows.single().attempts)
+        assertEquals(2, snapshot.rows.size)
+    }
+
+    @Test
+    fun uncertainSignalTakesPriorityAndNormalReadingsNeedNoGuidance() {
+        assertEquals(null, guidance(RecordSummary.Spo2(98, 65, false)))
+        assertEquals(GuidanceReason.OXYGEN_SIGNAL, guidance(RecordSummary.Spo2(81, 65, true)))
+        assertEquals(GuidanceReason.OXYGEN_LOW, guidance(RecordSummary.Spo2(81, 65, false)))
+        assertEquals(null, guidance(RecordSummary.Stress(15, null)))
+        assertEquals(GuidanceReason.STRESS, guidance(RecordSummary.Stress(98, null)))
+        assertEquals(null, guidance(RecordSummary.HeartRate(71, 65, 75, 12)))
+        assertEquals(GuidanceReason.PULSE_CONTEXT, guidance(RecordSummary.HeartRate(180, 175, 188, 12)))
     }
 }

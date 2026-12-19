@@ -4,7 +4,7 @@ Screens not yet assigned to a section.
 
 [← All screenshots](../../README.md)
 
-| | Light | Dark |
+| | System light | System dark |
 |---|:-:|:-:|
 | **Diagnostics exporting** | <img src="diagnostics_exporting_light.png" width="240" alt=""> | <img src="diagnostics_exporting_dark.png" width="240" alt=""> |
 | **Setup health** | <img src="setup_health_light.png" width="240" alt=""> | <img src="setup_health_dark.png" width="240" alt=""> |

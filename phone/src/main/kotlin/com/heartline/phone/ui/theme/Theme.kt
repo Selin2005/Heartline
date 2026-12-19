@@ -3,7 +3,6 @@
 
 package com.heartline.phone.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -83,7 +82,7 @@ val DarkHeartlineColors = with(Palette.Dark) {
     )
 }
 
-val LocalHeartlineColors = staticCompositionLocalOf { LightHeartlineColors }
+val LocalHeartlineColors = staticCompositionLocalOf { DarkHeartlineColors }
 
 object HeartlineTheme {
     val colors: HeartlineColors
@@ -91,7 +90,7 @@ object HeartlineTheme {
 }
 
 @Composable
-fun HeartlineTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun HeartlineTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
     val colors = if (darkTheme) DarkHeartlineColors else LightHeartlineColors
     val scheme = if (darkTheme) {
         darkColorScheme(
@@ -104,6 +103,16 @@ fun HeartlineTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composa
             surfaceVariant = colors.surfaceVariant,
             onSurfaceVariant = colors.onSurfaceVariant,
             surfaceContainer = colors.surface,
+            surfaceTint = colors.surface,
+            primaryContainer = colors.surfaceVariant,
+            onPrimaryContainer = colors.onBackground,
+            secondary = colors.onBackground,
+            secondaryContainer = colors.surfaceVariant,
+            onSecondaryContainer = colors.onBackground,
+            surfaceContainerHigh = colors.surfaceVariant,
+            surfaceContainerHighest = colors.surfaceVariant,
+            surfaceContainerLow = colors.surface,
+            surfaceContainerLowest = colors.background,
             outlineVariant = colors.divider,
             error = colors.statusAlert,
         )

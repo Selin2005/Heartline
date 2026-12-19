@@ -272,7 +272,7 @@ fun HeartRateScreen(
             }
         }
         onHistory?.let { open ->
-            item { TonalPillButton(stringResource(R.string.action_view_all), open, Modifier.gutter()) }
+            item { TonalPillButton(stringResource(R.string.tab_history), open, Modifier.gutter()) }
         }
     }
 }

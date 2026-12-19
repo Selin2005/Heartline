@@ -29,7 +29,7 @@
     <string name="dash_preview_bp">Estimated · ±%1$d mmHg</string>
     <string name="dash_estimate">Estimated blood pressure</string>
     <string name="dash_synced_bp">Updated on this phone · Watch estimate %1$d/%2$d mmHg</string>
-    <string name="dash_view_record">View reading</string>
+    <string name="dash_view_record">Blood pressure details</string>
     <string name="dash_history">All %1$s readings</string>
     <string name="dash_chart_earlier">Earlier reading</string>
     <string name="dash_chart_later">Later reading</string>

@@ -291,7 +291,7 @@ fun HeartlineApp(
         // screen's imePadding doesn't add the navigation and bottom bars on top of the keyboard.
         val bottom = PaddingValues(bottom = padding.calculateBottomPadding())
         Box(Modifier.fillMaxSize().padding(bottom).consumeWindowInsets(bottom)) {
-            CompositionLocalProvider(LocalOpenAppHome provides if (standalone) openHome else null) {
+            CompositionLocalProvider(com.heartline.phone.ui.history.LocalGuidanceSettings provides settings, LocalOpenAppHome provides if (standalone) openHome else null) {
             NavHost(navController, startDestination = Routes.HOME) {
                 composable(Routes.HOME) {
                     val vm: HomeViewModel = koinViewModel()
@@ -310,7 +310,7 @@ fun HeartlineApp(
                         unread = alerts.count { !it.read },
                         onAlerts = { navController.navigate(Routes.ALERTS) },
                         today = {
-                            TodayCard(onMeasure = measure, onReports = { reportsFor(null) })
+                            TodayCard(onMeasure = measure, onRecord = showRecord, onSetup = { navController.navigate(Routes.SETTINGS) })
                             NotificationOptIn { navController.navigate(Routes.NOTIFICATIONS) }
                         },
                         onMeasure = measure,
@@ -333,7 +333,7 @@ fun HeartlineApp(
                             onOpenRecord = showRecord,
                             onReports = reportsFor,
                             onOpenAlert = { navController.navigate("alerts/${android.net.Uri.encode(it)}") },
-                            onMarkAllAlerts = { alertsVm.markRead() },
+                            onMarkAllAlerts = { ids -> ids.forEach { alertsVm.markRead(it) } },
                             alertsOnly = path == Routes.ALERTS,
                             metric = metric,
                             onBack = goBack.takeIf { metric != null || path == Routes.ALERTS },
@@ -357,7 +357,6 @@ fun HeartlineApp(
                         id = entry.arguments?.getString("id").orEmpty(),
                         onBack = goBack,
                         share = share,
-                        onMetric = { navController.navigate(Routes.overview(it)) },
                         onDelete = { id ->
                             scope.launch {
                                 try {
@@ -556,7 +555,6 @@ fun HeartlineApp(
                         metric,
                         com.heartline.phone.ui.measure.MeasureActions(
                             onCancel = manager::cancel,
-                            onRecord = saved?.let { record -> { showRecord(metric, record.id) } },
                             onRetry = { manager.start(metric) },
                             onDone = {
                                 manager.dismiss()
@@ -765,7 +763,7 @@ private fun NavHostController.navigateTab(route: String) = navigate(route) {
 @Composable
 fun OneUiBottomBar(selectedRoute: String, onSelect: (String) -> Unit) {
     val colors = HeartlineTheme.colors
-    NavigationBar(containerColor = colors.surface, tonalElevation = androidx.compose.ui.unit.Dp(0f)) {
+    NavigationBar(containerColor = colors.background, tonalElevation = androidx.compose.ui.unit.Dp(0f)) {
         tabs.forEach { tab ->
             val selected = tab.route == selectedRoute
             NavigationBarItem(
@@ -778,7 +776,7 @@ fun OneUiBottomBar(selectedRoute: String, onSelect: (String) -> Unit) {
                     selectedTextColor = colors.primary,
                     unselectedIconColor = colors.onSurfaceVariant,
                     unselectedTextColor = colors.onSurfaceVariant,
-                    indicatorColor = colors.primary.copy(alpha = 0.1f),
+                    indicatorColor = colors.surfaceVariant,
                 ),
             )
         }

@@ -35,6 +35,19 @@ fun summaryPdf(context: Context, title: String, summary: String): ShareFormat =
 
 /** A4 portrait. Wrap at measured width and paginate before drawing each line, including long notes. */
 internal fun drawSummary(document: PdfDocument, title: String, body: String) {
+    var page: PdfDocument.Page? = null
+    try {
+        paintSummary(title, body, document.pages.size) { number ->
+            page?.let(document::finishPage)
+            page = null
+            document.startPage(PdfDocument.PageInfo.Builder(595, 842, number).create()).also { page = it }.canvas
+        }
+    } finally {
+        page?.let(document::finishPage)
+    }
+}
+
+internal fun paintSummary(title: String, body: String, start: Int, next: (Int) -> android.graphics.Canvas) {
     val ink = Color.rgb(27, 38, 57)
     val blue = Color.rgb(27, 77, 161)
     val gray = Color.rgb(65, 81, 103)
@@ -42,11 +55,11 @@ internal fun drawSummary(document: PdfDocument, title: String, body: String) {
     val margin = 40f
     val width = 595
     val height = 842
-    var number = 0
+    var number = start
 
-    fun startPage(): PdfDocument.Page {
-        val page = document.startPage(PdfDocument.PageInfo.Builder(width, height, ++number).create())
-        with(page.canvas) {
+    fun startPage(): android.graphics.Canvas {
+        val page = next(++number)
+        with(page) {
             paint.typeface = Typeface.DEFAULT_BOLD
             paint.color = blue
             paint.textSize = 11f
@@ -77,7 +90,6 @@ internal fun drawSummary(document: PdfDocument, title: String, body: String) {
         var rest = paragraph
         while (rest.isNotEmpty()) {
             if (y + (if (heading) 20f else 0f) > height - 76f) {
-                document.finishPage(page)
                 page = startPage()
                 y = 112f
             }
@@ -89,11 +101,10 @@ internal fun drawSummary(document: PdfDocument, title: String, body: String) {
                 val space = rest.lastIndexOf(' ', end)
                 if (space > 0) end = space
             }
-            page.canvas.drawText(rest.substring(0, end), margin, y, paint)
+            page.drawText(rest.substring(0, end), margin, y, paint)
             rest = rest.substring(end).trimStart()
             y += 17f
         }
         heading = false
     }
-    document.finishPage(page)
 }

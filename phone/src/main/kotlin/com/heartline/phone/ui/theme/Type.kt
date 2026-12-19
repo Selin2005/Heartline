@@ -21,6 +21,7 @@ val Inter = FontFamily(
 
 private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0.0) = TextStyle(
     fontFamily = Inter,
+    fontFeatureSettings = "tnum",
     fontSize = size.sp,
     lineHeight = line.sp,
     fontWeight = weight,
@@ -30,7 +31,7 @@ private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0
 /** The type scale from docs/DESIGN.md mapped onto Material slots. */
 val HeartlineTypography = Typography(
     displayLarge = style(56, 60, FontWeight.Light, -1.0),
-    displayMedium = style(36, 43, FontWeight.Bold, -0.7),
+    displayMedium = style(32, 38, FontWeight.Bold, -0.7),
     displaySmall = style(32, 38, FontWeight.SemiBold, -0.3),
     headlineMedium = style(28, 34, FontWeight.SemiBold),
     titleLarge = style(22, 28, FontWeight.SemiBold),

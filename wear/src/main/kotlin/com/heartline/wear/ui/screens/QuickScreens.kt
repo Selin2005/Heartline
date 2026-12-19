@@ -183,6 +183,7 @@ fun QuickResultScreen(
             is RecordSummary.Spo2 -> {
                 BigValue("${summary.percent}", "%")
                 if (summary.lowConfidence) WatchNote(stringResource(R.string.spo2_low_confidence), true)
+                if (com.heartline.shared.model.guidance(summary) == com.heartline.shared.model.GuidanceReason.OXYGEN_LOW) WatchNote(stringResource(R.string.watch_oxygen_recheck), true)
                 summary.heartRate?.let { Detail(stringResource(R.string.bp_pulse, it)) }
                 if (!summary.lowConfidence) com.heartline.wear.ui.components.BaselineNote(Metric.SPO2, summary.percent.toFloat())
                 if (summary.lowConfidence || summary.percent < 95) {

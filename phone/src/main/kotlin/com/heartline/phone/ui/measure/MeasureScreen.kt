@@ -72,7 +72,6 @@ data class MeasureActions(
     val onCalibrate: () -> Unit = {},
     val onDevModeHelp: () -> Unit = {},
     val onProfile: () -> Unit = {},
-    val onRecord: (() -> Unit)? = null,
 )
 
 /**
@@ -158,7 +157,7 @@ fun MeasureScreen(
                 }
             }
         }
-        item(key = "status") {
+        if (step != MeasureStep.RESULT) item(key = "status") {
             Text(
                 statusText(ui, metric),
                 style = MaterialTheme.typography.titleMedium,
@@ -180,12 +179,13 @@ fun MeasureScreen(
                         }
                         if (bp.watchSystolic != null && bp.watchDiastolic != null) Text(stringResource(R.string.dash_synced_bp, bp.watchSystolic!!, bp.watchDiastolic!!), color = colors.onBackground)
                     }
-                    actions.onRecord?.let { TonalPillButton(stringResource(R.string.dash_view_record), it) }
+
                     resultDetail(ui?.summary)?.let {
                         Spacer(Modifier.height(6.dp))
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(16.dp))
+                    ui?.summary?.let { com.heartline.phone.ui.history.Guidance(it, onRetry = actions.onRetry) }
                     // Stacked, full width: side by side, a large font cut "Measure again" in two.
                     PillButton(stringResource(R.string.action_done), onClick = actions.onDone, color = accent)
                     Spacer(Modifier.height(10.dp))

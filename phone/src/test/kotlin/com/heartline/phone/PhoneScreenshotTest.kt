@@ -96,14 +96,14 @@ class PhoneScreenshotTest(private val theme: String) {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * fontScale),
             ) {
-                HeartlineTheme(darkTheme = dark) { content() }
+                HeartlineTheme { content() }
             }
         }
     }
 
     @Test fun home() = shot("home") {
         Scaffold(bottomBar = { OneUiBottomBar(Routes.HOME) {} }) { p ->
-            Box(Modifier.padding(p)) { HomeScreen(SampleData.home) }
+            Box(Modifier.padding(p)) { HomeScreen(SampleData.home, onMeasure = {}, today = { com.heartline.phone.ui.history.TodayProgress(listOf(Metric.ECG,Metric.SPO2,Metric.STRESS), mapOf(Metric.SPO2 to com.heartline.shared.model.RecordSummary.Spo2(96,65,false),Metric.STRESS to com.heartline.shared.model.RecordSummary.Stress(24,null))) }) }
         }
     }
 
@@ -266,6 +266,21 @@ class PhoneScreenshotTest(private val theme: String) {
     @Test fun measureTemperature() = shot("measure_temperature") { Measure(measuring(Metric.SKIN_TEMPERATURE, com.heartline.phone.measure.MeasureStep.MEASURING, 0.7f)) }
 
     @Test fun measureBloodPressure() = shot("measure_bp") { Measure(measuring(Metric.BLOOD_PRESSURE, com.heartline.phone.measure.MeasureStep.MEASURING, 0.45f, live = 66)) }
+
+    @Test fun measureResultOxygenGuidance() = shot("measure_result_oxygen_guidance") {
+        Measure(measuring(Metric.SPO2, com.heartline.phone.measure.MeasureStep.RESULT, 1f, summary = com.heartline.shared.model.RecordSummary.Spo2(88, 65, false)))
+    }
+
+    @Test fun monitoringHistory() = shot("monitoring_history") {
+        val day = LocalDate.of(2026, 9, 24)
+        val period = Period(day, 1, ZoneOffset.UTC)
+        val filter = HistoryFilter(null, Source.ALL, ResultFilter.ALL)
+        val attempts = List(48) {
+            com.heartline.phone.data.Spo2AttemptEntity(period.from + it * 60000L, com.heartline.shared.vitals.Spo2Outcome.MOVING, null, null)
+        }
+        val rows = emptyMap<LocalDate, List<TimelineEntry>>().withEvents(period, filter, emptyList(), attempts)
+        HistoryScreen(period, day, HistoryPage(rows, null, false), filter)
+    }
 
     @Test fun measureResultHeartRate() = shot("measure_result_heart_rate") {
         Measure(measuring(Metric.HEART_RATE, com.heartline.phone.measure.MeasureStep.RESULT, 1f, summary = com.heartline.shared.model.RecordSummary.HeartRate(66, 61, 74, 30)))

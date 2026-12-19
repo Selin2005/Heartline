@@ -7,8 +7,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 
 object Dimens {
-    val gutter = 16.dp
-    val cardRadius = 26.dp
+    val gutter = 20.dp
+    val cardRadius = 22.dp
     val innerRadius = 18.dp
     val cardShape = RoundedCornerShape(cardRadius)
     val innerShape = RoundedCornerShape(innerRadius)

@@ -149,10 +149,8 @@ fun BodyCompositionScreen(
             }
             r.bodyType?.let { type -> item(key = "type") { Appear(animate) { t -> BodyTypeCard(type, color, t, animate) } } }
             item(key = "advanced") { Appear(animate) { AdvancedCard(r, colors, advancedOpen) } }
-            item(key = "history-title") { SectionHeader(stringResource(R.string.bp_history)) }
-            item(key = "history") { Appear(animate) { t -> HistoryCard(state.entries.take(12), colors, t) } }
         }
-        onHistory?.let { open -> item { TonalPillButton(stringResource(R.string.action_view_all), open, Modifier.gutter()) } }
+        onHistory?.let { open -> item { TonalPillButton(stringResource(R.string.tab_history), open, Modifier.gutter()) } }
         onReports?.let { open -> item { TonalPillButton(stringResource(R.string.tab_reports), open, Modifier.gutter()) } }
         item {
             Text(

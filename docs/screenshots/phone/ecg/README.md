@@ -4,7 +4,7 @@
 
 [← All screenshots](../../README.md)
 
-| | Light | Dark |
+| | System light | System dark |
 |---|:-:|:-:|
 | **ECG overview** | <img src="ecg_home_light.png" width="240" alt=""> | <img src="ecg_home_dark.png" width="240" alt=""> |
 | **ECG overview, no recordings yet** | <img src="ecg_home_empty_light.png" width="240" alt=""> | <img src="ecg_home_empty_dark.png" width="240" alt=""> |

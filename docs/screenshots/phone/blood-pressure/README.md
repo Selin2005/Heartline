@@ -4,7 +4,7 @@ Cuff calibration, trends and the accuracy of the watch estimate.
 
 [← All screenshots](../../README.md)
 
-| | Light | Dark |
+| | System light | System dark |
 |---|:-:|:-:|
 | **Blood pressure overview** | <img src="bp_home_light.png" width="240" alt=""> | <img src="bp_home_dark.png" width="240" alt=""> |
 | **Before calibration** | <img src="bp_home_uncalibrated_light.png" width="240" alt=""> | <img src="bp_home_uncalibrated_dark.png" width="240" alt=""> |

@@ -4,7 +4,7 @@ First launch: terms, welcome, profile and connecting the watch.
 
 [← All screenshots](../../README.md)
 
-| | Light | Dark |
+| | System light | System dark |
 |---|:-:|:-:|
 | **Terms of Use and Privacy Policy, accepted before anything else** | <img src="terms_light.png" width="240" alt=""> | <img src="terms_dark.png" width="240" alt=""> |
 | **Welcome** | <img src="onboarding_light.png" width="240" alt=""> | <img src="onboarding_dark.png" width="240" alt=""> |

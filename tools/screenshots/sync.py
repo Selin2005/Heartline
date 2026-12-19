@@ -35,7 +35,7 @@ GOLDENS = {
     "wear": ROOT / "wear/src/test/snapshots/images",
 }
 VARIANTS = {"phone": ("light", "dark"), "wear": ("small", "large")}
-VARIANT_TITLES = {"light": "Light", "dark": "Dark", "small": "Small watch (192 dp)", "large": "Large watch (454 px)"}
+VARIANT_TITLES = {"light": "System light", "dark": "System dark", "small": "Small watch (192 dp)", "large": "Large watch (454 px)"}
 WIDTH = {"phone": 240, "wear": 200, "tiles": 160, "widgets": 260}
 
 # (slug, title, description, [(screen, caption)…]). Screens not listed here are placed by
@@ -67,6 +67,7 @@ PHONE = [
         ("measure_temperature", "Skin temperature: the globe warms up"),
         ("measure_bp", "Blood pressure: the globe beats with the pulse"),
         ("measure_result_heart_rate", "Heart rate check: result"),
+        ("measure_result_oxygen_guidance", "Blood oxygen guidance"),
         ("measure_result_bp", "Blood pressure: result"),
         ("measure_watch_outdated", "An older watch app: update it or measure on the watch"),
         ("measure_moved", "The arm moved: try again"),
@@ -107,6 +108,7 @@ PHONE = [
     ]),
     ("hostory", "Hostory", "Measurements and health notifications with filters by metric and date.", [
         ("alerts_postural", "Measurements and notifications together"),
+        ("monitoring_history", "Daily monitoring activity"),
         ("alerts", "Notifications filter"),
     ]),
     ("more-measurements", "SpO₂, temperature and stress", "Blood oxygen, skin temperature and stress details.", [
@@ -379,7 +381,7 @@ def write_widgets(out: pathlib.Path):
 def write_index(out: pathlib.Path, index) -> None:
     lines = ["# Screenshots", "",
              "Every screen of the phone and watch apps, rendered by the Paparazzi and Robolectric tests. "
-             "Pick a section to see all of its screens. The phone is shown in light and dark, the watch "
+             "Pick a section to see all of its screens. The phone uses AMOLED black under both system themes, the watch "
              "on a small and a large round screen.", "",
              "Regenerate with `./gradlew recordPaparazziDebug` and `python3 tools/screenshots/sync.py` "
              "(see [CONTRIBUTING.md](../../CONTRIBUTING.md)). Don't edit these files by hand.", ""]

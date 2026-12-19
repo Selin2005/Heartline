@@ -1,0 +1,48 @@
+<resources>
+    <style name="HeartlineWindow" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorBackground">@android:color/black</item>
+        <item name="android:colorAccent">@android:color/white</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+    </style>
+    <string name="daily_heading">Today</string>
+    <string name="daily_complete">All check-ins complete</string>
+    <string name="daily_setup">Set daily goals</string>
+    <string name="daily_more">Show all goals</string>
+    <string name="daily_less">Show fewer goals</string>
+    <string name="daily_next">Measure %1$s</string>
+    <string name="daily_pending">Pending</string>
+    <string name="daily_review">Review</string>
+    <string name="guide_title">What should I do?</string>
+    <string name="guide_signal">The signal was unclear. Warm your hand, fit the watch snugly above your wrist bone and rest your forearm on a table. Stay still while repeating the check.</string>
+    <string name="guide_oxygen">This wrist reading is below the recheck level. Check the fit and repeat while still. If it stays low, seek prompt medical advice.</string>
+    <string name="guide_heart">Activity can change your pulse. If you were moving, let your heart rate settle before checking again. If this keeps happening at rest, discuss the readings with a clinician.</string>
+    <string name="guide_stress">This is an estimate based on your pulse. Sit comfortably, relax your shoulders and breathe gently for a minute. Check again when settled. Stop if you feel uncomfortable.</string>
+    <string name="guide_ecg_contact">Rest both arms, check the watch fit and keep steady contact with the electrode. Repeat without moving or talking.</string>
+    <string name="guide_ecg">Save the ECG and note any symptoms. Discuss the recording with a clinician. A watch cannot diagnose a heart condition.</string>
+    <string name="guide_safety">For severe breathlessness, chest pain or fainting, seek emergency help immediately. Do not wait for another measurement.</string>
+    <string name="guide_ai">Ask AI about this result</string>
+    <string name="guide_prompt">My smartwatch result was %1$s. The app gave this guidance — %2$s\n\nExplain the result, factors that may affect it, how to check it again and when to seek medical advice. Account for watch limitations and avoid diagnosing me.</string>
+    <string name="guide_privacy">Review the text before sharing. Only this text will go to the app you choose.</string>
+    <string name="guide_question">Your question</string>
+    <string name="guide_copy">Copy text</string>
+    <string name="guide_copied">Copied</string>
+    <string name="guide_choose">Choose an app</string>
+    <string name="guide_unavailable">No app available. Copy the text instead.</string>
+    <string name="events_all">All events</string>
+    <string name="events_readings">Measurements</string>
+    <string name="events_monitoring">Monitoring activity</string>
+    <string name="check_counts">%1$d completed · %2$d interrupted or unconfirmed</string>
+    <string name="check_movement">Movement</string>
+    <string name="check_battery">Low battery</string>
+    <string name="check_charging">Charging</string>
+    <string name="check_off">Watch off wrist</string>
+    <string name="check_open">App in use</string>
+    <string name="check_sleep">Monitoring paused during sleep</string>
+    <string name="check_signal">No clear signal</string>
+    <string name="check_rejected">Rejected signal</string>
+    <string name="check_unconfirmed">Low reading unconfirmed</string>
+    <string name="check_success">Completed</string>
+    <string name="check_all">View all attempts</string>
+</resources>

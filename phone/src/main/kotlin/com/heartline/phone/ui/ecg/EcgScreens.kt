@@ -123,18 +123,9 @@ fun EcgHomeScreen(
             }
         }
         if (state.records.isNotEmpty()) {
-            item { SectionHeader(stringResource(R.string.ecg_recent)) }
-            item {
-                RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
-                    val recent = state.records.take(4)
-                    recent.forEachIndexed { i, record ->
-                        EcgRecordRow(record, showDivider = i < recent.lastIndex, onClick = { onOpenRecord(record.id) })
-                    }
-                }
-            }
             item {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    LinkButton(stringResource(R.string.action_view_all), onClick = onViewAll)
+                    LinkButton(stringResource(R.string.tab_history), onClick = onViewAll)
                 }
             }
         }
@@ -259,6 +250,12 @@ fun EcgDetailScreen(
                     StatColumn(stringResource(R.string.ecg_duration), "${record.durationSec} ${stringResource(R.string.unit_seconds)}", Modifier.weight(1f))
                 }
             }
+        }
+        item {
+            com.heartline.phone.ui.history.Guidance(
+                com.heartline.shared.model.RecordSummary.Ecg(record.summaryBpm, record.result, 0f, record.symptoms, record.metrics),
+                Modifier.gutter(),
+            )
         }
         val samples = record.samples
         record.waveNote?.let { note ->

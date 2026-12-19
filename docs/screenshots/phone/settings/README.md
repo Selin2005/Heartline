@@ -4,7 +4,7 @@ Settings, updates, what's new, diagnostics, sharing, help and about.
 
 [← All screenshots](../../README.md)
 
-| | Light | Dark |
+| | System light | System dark |
 |---|:-:|:-:|
 | **Settings** | <img src="settings_light.png" width="240" alt=""> | <img src="settings_dark.png" width="240" alt=""> |
 | **Settings on a tall 20:9 phone** | <img src="tall_settings.png" width="240" alt=""> | — |

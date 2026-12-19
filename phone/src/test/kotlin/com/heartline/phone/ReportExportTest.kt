@@ -8,6 +8,17 @@ import android.graphics.Canvas
 import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.heartline.phone.ui.history.pages
+import com.heartline.phone.ui.history.paintSummary
+import com.heartline.phone.ui.history.Period
+import com.heartline.phone.ui.history.ExportSnapshot
+import com.heartline.phone.ui.history.TimelineEntry
+import com.heartline.phone.data.RecordEntity
+import com.heartline.phone.data.StoredRecord
+import com.heartline.shared.model.RecordSummary
+import com.heartline.shared.model.RecordKind
+import java.time.LocalDate
+import java.time.ZoneOffset
 import com.heartline.phone.report.EcgReportBuilder
 import com.heartline.phone.report.EcgReportPainter
 import com.heartline.shared.report.EcgStripLayout
@@ -92,5 +103,53 @@ class ReportExportTest {
         }
         assertTrue(pages > 1)
         assertEquals(rows.size, row)
+    }
+
+    @Test
+    fun waveformPaginationRetainsRemainderAndShiftsNoiseMarkers() {
+        val data = EcgReportBuilder(context).data(SampleData.ecgRecords[1])
+        val samples = data.samples + data.samples + floatArrayOf(42f)
+        val pages = data.copy(samples = samples, noisySeconds = listOf(0, 29, 30, 45, 60)).pages().toList()
+        assertEquals(listOf(15000, 15000, 1), pages.map { it.samples.size })
+        assertEquals(listOf(0, 15), pages[1].noisySeconds)
+        assertEquals(42f, pages.last().samples.single(), 0f)
+        assertTrue(data.copy(samples = floatArrayOf()).pages().none())
+    }
+
+    @Test
+    fun selectedOverviewAndDetailPagesUseTheSameRecords() {
+        val period = Period(LocalDate.of(2026, 12, 19), 1, ZoneOffset.UTC)
+        val ecg = SampleData.ecgRecords[1]
+        fun row(kind: RecordKind, time: Long, summary: RecordSummary): TimelineEntry {
+            val entity = RecordEntity(kind.name, kind, time, 30000, 500, 15000, "", null, receivedAtMs = time)
+            return TimelineEntry(kind.metric, time, StoredRecord(entity, summary))
+        }
+        val oxygen = row(RecordKind.SPO2, period.from + 7200000, RecordSummary.Spo2(97, 64, false))
+        val rhythm = row(RecordKind.ECG, period.from + 3600000, RecordSummary.Ecg(ecg.summaryBpm, ecg.result, 0f, ecg.symptoms, ecg.metrics))
+        val snapshot = ExportSnapshot(period, listOf(oxygen, rhythm), false)
+        val edited = snapshot.excluding(setOf(oxygen.key))
+        assertTrue("97%" in snapshot.overview(context))
+        assertTrue("97%" !in edited.overview(context))
+        assertTrue("Signs of AFib" in edited.overview(context))
+        assertTrue("Fatigue" in edited.details(context, edited.rows))
+
+        var count = 0
+        fun canvas(width: Int = 595, height: Int = 842): Canvas {
+            val bitmap = Bitmap.createBitmap(width * 2, height * 2, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.WHITE)
+            count++
+            return Canvas(bitmap).apply { scale(2f, 2f) }
+        }
+        fun section(title: String, text: String) = paintSummary(title, text, count) { number ->
+            assertEquals(count + 1, number)
+            canvas()
+        }
+        section("Overview", snapshot.overview(context))
+        section("Blood oxygen", snapshot.details(context, listOf(oxygen)))
+        section("ECG", snapshot.details(context, listOf(rhythm)))
+        EcgReportPainter().draw(canvas(842, 595), EcgReportBuilder(context).data(ecg.copy(startedAtMs = rhythm.at)))
+        assertEquals(4, count)
+        section("Extended", "Long note ".repeat(1200))
+        assertTrue(count > 5)
     }
 }

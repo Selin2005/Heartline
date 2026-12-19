@@ -33,22 +33,22 @@ object Palette {
 
     object Dark {
         const val BACKGROUND = 0xFF000000
-        const val SURFACE = 0xFF151922
-        const val SURFACE_VARIANT = 0xFF252529
-        const val ON_BACKGROUND = 0xFFFAFAFA
-        const val ON_SURFACE_VARIANT = 0xFFAFB7CA
-        const val DIVIDER = 0xFF2C2C30
-        const val PRIMARY = 0xFF87AEFF
-        const val ECG = 0xFFFF8190
-        const val BP = 0xFFBA9AFF
-        const val SPO2 = 0xFF2BD0DC
-        const val TEMP = 0xFFFFA064
-        const val BODY = 0xFF45D487
-        const val STRESS = 0xFFFFC933
-        const val HEART_RATE = 0xFFFF7A94
-        const val STATUS_NORMAL = 0xFF45D487
-        const val STATUS_WARN = 0xFFFBB63C
-        const val STATUS_ALERT = 0xFFFF6369
+        const val SURFACE = 0xFF101012
+        const val SURFACE_VARIANT = 0xFF202023
+        const val ON_BACKGROUND = 0xFFF7F7F8
+        const val ON_SURFACE_VARIANT = 0xFFB8B8BF
+        const val DIVIDER = 0xFF29292D
+        const val PRIMARY = 0xFFF2F2F4
+        const val ECG = 0xFFFF435C
+        const val BP = 0xFFAC82FF
+        const val SPO2 = 0xFF22D8C3
+        const val TEMP = 0xFFFF8649
+        const val BODY = 0xFF45D99B
+        const val STRESS = 0xFFFFC14D
+        const val HEART_RATE = 0xFFFF5277
+        const val STATUS_NORMAL = 0xFF49DA9D
+        const val STATUS_WARN = 0xFFFFBC52
+        const val STATUS_ALERT = 0xFFFF6472
         const val ECG_GRID_MAJOR = 0xFF5A2A31
         const val ECG_GRID_MINOR = 0xFF2E1A1D
         const val ECG_TRACE = 0xFFF5F5F7
@@ -57,7 +57,7 @@ object Palette {
     /** Watch surfaces on the OLED black background. */
     object Watch {
         const val BACKGROUND = 0xFF000000
-        const val SURFACE = 0xFF1C1C1F
+        const val SURFACE = 0xFF171719
         const val SURFACE_HIGH = 0xFF2A2A2E
     }
 }

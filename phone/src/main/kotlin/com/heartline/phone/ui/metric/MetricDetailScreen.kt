@@ -12,16 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.heartline.phone.R
 import com.heartline.phone.ui.components.TonalPillButton
-import com.heartline.phone.ui.components.CardRow
 import com.heartline.phone.ui.components.CardTitle
 import com.heartline.phone.ui.components.MetricValue
 import com.heartline.phone.ui.components.ReachabilityScaffold
@@ -41,7 +36,6 @@ import com.heartline.phone.ui.model.BackgroundVitalsUi
 import com.heartline.shared.profile.StressIndex
 import com.heartline.shared.profile.StressLevel
 import com.heartline.phone.ui.model.MetricDetailUi
-import com.heartline.phone.ui.model.MetricReadingUi
 import com.heartline.phone.ui.model.Spo2TodayUi
 import com.heartline.shared.vitals.Spo2Outcome
 import com.heartline.phone.ui.theme.HeartlineTheme
@@ -287,11 +281,7 @@ fun MetricDetailScreen(state: MetricDetailUi, onBack: (() -> Unit)? = null, onHi
                 }
             }
         }
-        if (state.readings.isNotEmpty()) {
-            item { SectionHeader(stringResource(R.string.bp_history)) }
-            item { HistoryRows(state.readings.take(14)) }
-        }
-        onHistory?.let { open -> item { TonalPillButton(stringResource(R.string.action_view_all), open, Modifier.gutter()) } }
+        onHistory?.let { open -> item { TonalPillButton(stringResource(R.string.tab_history), open, Modifier.gutter()) } }
         onReports?.let { open -> item { TonalPillButton(stringResource(R.string.tab_reports), open, Modifier.gutter()) } }
         item {
             Text(
@@ -300,40 +290,6 @@ fun MetricDetailScreen(state: MetricDetailUi, onBack: (() -> Unit)? = null, onHi
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 28.dp),
             )
-        }
-    }
-}
-
-/**
- * Measurements and the watch's days, newest first. A watch day shows its usual value and how many
- * readings it had; tapping it lists them.
- */
-@Composable
-private fun HistoryRows(rows: List<MetricReadingUi>) {
-    var open by remember { mutableStateOf<String?>(null) }
-    RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
-        rows.forEachIndexed { i, r ->
-            val expanded = open == r.id
-            CardRow(
-                listOfNotNull(r.value, r.unit).joinToString(" "),
-                subtitle = if (r.fromWatch) {
-                    stringResource(R.string.history_watch_day, r.date, r.time, r.details.lastOrNull()?.second ?: "")
-                } else {
-                    "${r.date} · ${r.time}"
-                },
-                showDivider = i < rows.lastIndex || expanded,
-                onClick = if (r.fromWatch) ({ open = if (expanded) null else r.id }) else null,
-            )
-            if (expanded) {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    r.entries.take(48).forEach { (time, value) ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                            Text(time, style = MaterialTheme.typography.bodySmall, color = HeartlineTheme.colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-                            Text(value, style = MaterialTheme.typography.bodySmall, color = HeartlineTheme.colors.onBackground)
-                        }
-                    }
-                }
-            }
         }
     }
 }

@@ -4,7 +4,7 @@ Heart rate over the day and week, resting rate and HRV.
 
 [← All screenshots](../../README.md)
 
-| | Light | Dark |
+| | System light | System dark |
 |---|:-:|:-:|
 | **Heart rate** | <img src="heart_rate_light.png" width="240" alt=""> | <img src="heart_rate_dark.png" width="240" alt=""> |
 | **Heart rate, no data yet** | <img src="heart_rate_empty_light.png" width="240" alt=""> | <img src="heart_rate_empty_dark.png" width="240" alt=""> |
