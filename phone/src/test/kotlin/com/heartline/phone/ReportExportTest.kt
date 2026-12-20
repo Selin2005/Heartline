@@ -79,6 +79,61 @@ class ReportExportTest {
     }
 
     @Test
+    fun structuredReportWithDailyRowsAndAppendix() = kotlinx.coroutines.runBlocking {
+        val period = Period(LocalDate.of(2026, 9, 24), 7, ZoneOffset.UTC)
+        val ecg = SampleData.ecgRecords[1]
+        val entries = buildList {
+            fun row(kind: RecordKind, time: Long, summary: RecordSummary) {
+                val entity = RecordEntity(kind.name + time, kind, time, 30000, 500, 15000, "", null, receivedAtMs = time)
+                add(TimelineEntry(kind.metric, time, StoredRecord(entity, summary)))
+            }
+            row(RecordKind.ECG, period.from + 7200000, RecordSummary.Ecg(ecg.summaryBpm, ecg.result, 0f, ecg.symptoms, ecg.metrics))
+            repeat(7) { i ->
+                val time = period.from + 3600000 * (24L * i + 9)
+                val bpm = listOf(70, 75, 69, 73, 78, 71, 72)[i]
+                row(RecordKind.HEART_RATE, time, RecordSummary.HeartRate(bpm, bpm-4, bpm+6,30))
+                row(RecordKind.SPO2, time, RecordSummary.Spo2(96 + i%3,bpm,false))
+                row(RecordKind.BLOOD_PRESSURE, time, RecordSummary.BloodPressure(50+bpm,80-i%4,bpm,7))
+                row(RecordKind.STRESS,time,RecordSummary.Stress(bpm-40,54.0))
+                row(RecordKind.SKIN_TEMPERATURE,time,RecordSummary.SkinTemperature(33f+i%3*.45f,22f))
+            }
+            row(RecordKind.BODY_COMPOSITION,period.from+8000000,RecordSummary.BodyComposition(
+                31.3f,35.144066f,47.789734f,1778,95f,173f,29.779598f,36.993755f,65.2204f,68.65305f,496.0493f,8.6f))
+        }
+        val snapshot = ExportSnapshot(period,entries,false)
+        val lines = entries.last().record!!.summary.details(context.resources,false)
+        assertTrue(lines.any { "35.1 kg" in it })
+        assertTrue(lines.none { "35.144066" in it })
+        val directory = java.io.File("build/reports/health-sample").apply { mkdirs() }
+        directory.listFiles { file -> file.name.matches(Regex("page-[0-9]+[.]png")) }?.forEach { it.delete() }
+        var image: Bitmap? = null
+        var pages = 0
+        fun save() {
+            image?.let { bitmap ->
+                java.io.File(directory, "page-" + pages + ".png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                bitmap.recycle()
+            }
+        }
+        fun next(number: Int): Canvas {
+            save()
+            assertEquals(++pages,number)
+            val bitmap = Bitmap.createBitmap(1190,1684,Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.WHITE)
+            image = bitmap
+            return Canvas(bitmap).apply { scale(2f,2f) }
+        }
+        val report = com.heartline.phone.ui.history.ReportDocument(context,snapshot,"Health overview","Alex   /   Sample data", "36 years")
+        val count = report.render(::next)
+        assertEquals(pages,count)
+        assertTrue(pages in 3..8)
+        EcgReportPainter().draw(next(count+1),EcgReportBuilder(context).data(ecg.copy(startedAtMs = entries.first().at)))
+        save()
+        val longReport = com.heartline.phone.ui.history.ReportDocument(context,snapshot.copy(detail = com.heartline.phone.ui.history.Detail.EACH),
+            "Overview", "نام آزمایشی ".repeat(8), null)
+        assertTrue(longReport.render { Canvas() } >= 2)
+    }
+
+    @Test
     fun reportDataIsLocalisedAndComplete() {
         val data = EcgReportBuilder(context).data(SampleData.ecgRecords[1])
         assertEquals("Heartline ECG report", data.title)

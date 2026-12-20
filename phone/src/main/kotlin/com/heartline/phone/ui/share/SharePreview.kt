@@ -112,6 +112,7 @@ internal fun SharePreview(
     onSave: () -> Unit,
     onShare: () -> Unit,
     onAi: (AiTarget) -> Unit,
+    asText: Boolean = false,
     title: String = report.file.nameWithoutExtension,
     subtitle: String = "",
     onBack: () -> Unit = onEdit,
@@ -223,11 +224,11 @@ internal fun SharePreview(
             }
             if (focus && pages > 1) Text(((index+1).toString()+" / "+pages), Modifier.align(Alignment.CenterHorizontally).padding(6.dp),style = MaterialTheme.typography.bodySmall)
             AnimatedVisibility(!focus && !landscape, enter = expandVertically(tween(duration))+fadeIn(tween(duration)), exit = shrinkVertically(tween(duration))+fadeOut(tween(duration))) {
-                PreviewTools(index,pages,targets,enabledPages[index] == true,::go,onAi,onSave,onShare,tiny)
+                PreviewTools(index,pages,targets,enabledPages[index] == true,::go,onAi,onSave,onShare,tiny,asText)
             }
         }
         if (landscape && !focus) Box(Modifier.width(side).align(Alignment.CenterEnd).verticalScroll(rememberScrollState())) {
-            PreviewTools(index,pages,targets,enabledPages[index] == true,::go,onAi,onSave,onShare,true)
+            PreviewTools(index,pages,targets,enabledPages[index] == true,::go,onAi,onSave,onShare,true,asText)
         }
     }
 }
@@ -265,7 +266,7 @@ internal fun Paper(bitmap: Bitmap, description: String, zoom: Boolean, changeZoo
 @Composable
 internal fun PreviewTools(
     index: Int, pages: Int, targets: List<AiTarget>, enabled: Boolean, go: (Int) -> Unit,
-    onAi: (AiTarget) -> Unit, onSave: () -> Unit, onShare: () -> Unit, tiny: Boolean,
+    onAi: (AiTarget) -> Unit, onSave: () -> Unit, onShare: () -> Unit, tiny: Boolean, asText: Boolean = false,
 ) {
     val colors = HeartlineTheme.colors
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -292,7 +293,7 @@ internal fun PreviewTools(
                 })
             }
         }
-        Box(Modifier.padding(horizontal = 12.dp)) { AssistantTargets(targets, onAi, enabled) }
+        Box(Modifier.padding(horizontal = 12.dp)) { AssistantTargets(targets, onAi, enabled, asText) }
         val shape = RoundedCornerShape(30.dp)
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).height(60.dp)
             .depth(shape, Depth.BAR).clip(shape).background(colors.surface), verticalAlignment = Alignment.CenterVertically) {

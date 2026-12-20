@@ -38,7 +38,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import kotlin.math.abs
 
 /** A null end follows the local day, including after midnight and state restoration. */
 internal data class DateFilter(val days: Int, val end: LocalDate? = null, val firstMinute: Int = 0, val lastMinute: Int = 1440) : java.io.Serializable {
@@ -381,17 +380,23 @@ internal fun RecordSummary.details(
         }
         is RecordSummary.BodyComposition -> {
             if (com.heartline.shared.body.BodyCompositionCheck.unreliable(s)) line(R.string.body_unreliable)
-            s.weightKg?.let { line(R.string.timeline_weight, it) }
-            s.heightCm?.let { line(R.string.timeline_height, it) }
-            s.bodyFatMassKg?.let { line(R.string.timeline_mass, it) }
-            s.skeletalMuscleKg?.let { line(R.string.timeline_muscle, it) }
-            s.skeletalMusclePercent?.let { line(R.string.timeline_muscle_percent, it) }
-            s.bodyWaterKg?.let { line(R.string.timeline_water, it) }
-            s.bmrKcal?.let { line(R.string.timeline_bmr, it) }
-            s.fatFreeMassKg?.let { line(R.string.timeline_lean, it) }
-            s.fatFreePercent?.let { line(R.string.timeline_lean_percent, it) }
-            s.impedanceOhm?.let { line(R.string.timeline_impedance, it) }
-            s.phaseAngleDeg?.let { line(R.string.timeline_phase, abs(it)) }
+            val r = com.heartline.shared.body.BodyComposition.report(s, null, null)
+            fun value(id: Int, number: Float?) {
+                number?.takeIf { it.isFinite() }?.let { line(id, "%.1f".format(it)) }
+            }
+            value(R.string.timeline_weight, r.weightKg)
+            value(R.string.timeline_height, r.heightCm)
+            value(R.string.body_bmi_value, r.bmi)
+            value(R.string.timeline_mass, r.fatMassKg)
+            value(R.string.timeline_muscle, r.skeletalMuscleKg)
+            value(R.string.timeline_muscle_percent, r.skeletalMusclePercent)
+            value(R.string.timeline_water, r.bodyWaterKg)
+            value(R.string.body_water_value, r.bodyWaterPercent)
+            s.bmrKcal?.let { line(R.string.timeline_bmr, "%,d".format(it)) }
+            value(R.string.timeline_lean, r.fatFreeMassKg)
+            value(R.string.timeline_lean_percent, s.fatFreePercent ?: (100f - s.bodyFatPercent).takeIf { r.reliable })
+            value(R.string.timeline_impedance, r.impedanceOhm)
+            r.phaseAngleDeg?.let { line(R.string.timeline_phase, it) }
         }
     }
 }

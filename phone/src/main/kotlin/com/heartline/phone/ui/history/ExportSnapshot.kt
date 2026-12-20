@@ -155,26 +155,9 @@ internal data class ExportSnapshot(
         formatter: RecordFormatter,
         builder: EcgReportBuilder,
     ) {
-        drawSummary(document, title, listOfNotNull(name, age, overview(context)).joinToString("\n"))
+        ReportDocument(context, this, title, name, age).write(document)
         val groups = rows.groupBy { it.metric }
-        val sections = buildString {
-            for ((metric, group) in groups) {
-                currentCoroutineContext().ensureActive()
-                appendLine()
-                appendLine(context.getString(metric.label))
-                val body = if (detail == Detail.EACH || metric == Metric.ECG) details(context, group) else compact(context, group)
-                appendLine(body)
-                if (metric == Metric.HEART_RATE && rises != null && rises.events.isNotEmpty()) {
-                    appendLine()
-                    appendLine(context.getString(R.string.postural_report_title))
-                    appendLine(rises.lines(context, period, symptoms).joinToString("\n"))
-                }
-            }
-        }
-        drawSummary(document, context.getString(R.string.report_details), sections)
-        if (charts) for ((metric, group) in groups) {
-            if (metric != Metric.ECG) trend(context, group)?.appendTo(document)
-        }
+        var appendix = 0
         if (waves) for (row in groups[Metric.ECG].orEmpty()) {
             val record = row.record ?: continue
             currentCoroutineContext().ensureActive()
@@ -184,7 +167,7 @@ internal data class ExportSnapshot(
                 disclaimer = "",
                 details = if (symptoms) page.details else page.details.filterNot { it.first == context.getString(R.string.ecg_symptoms) },
             )
-            EcgReportPainter().appendTo(document, data, context)
+            EcgReportPainter().appendTo(document, data, context, ++appendix)
         }
     }
 }
@@ -208,7 +191,7 @@ class ReportEditor internal constructor(internal val source: ExportSnapshot, sel
     internal var detail by mutableStateOf(Detail.AUTO)
     internal var waves by mutableStateOf(true)
     internal var symptoms by mutableStateOf(true)
-    internal var charts by mutableStateOf(false)
+    internal var charts by mutableStateOf(true)
     internal var comparison by mutableStateOf(false)
     internal var postural by mutableStateOf(true)
     // Retain a separate draft across rotation while the editor is open.
@@ -242,7 +225,7 @@ class ReportEditor internal constructor(internal val source: ExportSnapshot, sel
                 val samples = rows.sumOf { it.automatic.size + it.attempts.size }
                 lines += if (detail == Detail.EACH) samples + rows.size * 4
                 else minOf(samples + rows.size, source.period.days * (if (hourly) 24 else 1)) + rows.count { it.alert != null }
-                if (charts && samples + rows.size > 1) pages++
+                if (charts && samples + rows.size > 1) lines += 5
             }
         }
         return pages + (lines + 35) / 36

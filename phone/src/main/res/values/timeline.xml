@@ -72,7 +72,7 @@
     <string name="timeline_muscle">Skeletal muscle %1$s kg</string>
     <string name="timeline_muscle_percent">Skeletal muscle %1$s%%</string>
     <string name="timeline_water">Body water %1$s kg</string>
-    <string name="timeline_bmr">Basal metabolic rate %1$s kcal</string>
+    <string name="timeline_bmr">Basal metabolic rate %1$s kcal/day</string>
     <string name="timeline_lean">Fat-free mass %1$s kg</string>
     <string name="timeline_lean_percent">Fat-free mass %1$s%%</string>
     <string name="timeline_impedance">Impedance %1$s Ω</string>

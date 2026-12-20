@@ -13,6 +13,16 @@ class BodyModelTest {
     private val body = SampleData.body
 
     @Test
+    fun anchoredRecordNeverSeesFutureMeasurements() {
+        val anchor = body.entries[3]
+        val history = requireNotNull(body.through(anchor.id))
+        assertEquals(anchor, history.latest)
+        assertEquals(5, history.entries.size)
+        assertNull(body.through("missing"))
+        assertEquals(1, history.points(BodyTrend.WEIGHT, BodySpan.WEEK).size)
+    }
+
+    @Test
     fun trendPointsAreOldestFirstWithinTheSpan() {
         val month = body.points(BodyTrend.WEIGHT, BodySpan.MONTH)
         assertEquals(4, month.size) // 0, 9, 18 and 30 days back

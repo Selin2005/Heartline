@@ -73,7 +73,8 @@ data class BodyReport(
     val phaseAngleDeg: Float?,
     val ranges: BodyRanges,
     val hasReference: Boolean = true,
-    val reliable: Boolean = true
+    val reliable: Boolean = true,
+    val fatFreePercent: Float? = null
 ) {
     val fatLevel: BodyLevel get() = ranges.bodyFat.level(bodyFatPercent)
     val muscleLevel: BodyLevel? get() = skeletalMusclePercent?.let { ranges.muscle.level(it) }
@@ -158,6 +159,7 @@ object BodyComposition {
             // The SDK reports the impedance angle as −90…0 degrees; the phase angle is its magnitude.
             phaseAngleDeg = s.phaseAngleDeg?.let { abs(it) }?.takeIf { it > 0f },
             ranges = ranges(sex, age),
+            fatFreePercent = s.fatFreePercent ?: (100f - s.bodyFatPercent).takeIf { it in 0f..100f },
             hasReference = sex != null && age != null && age >= 18,
             reliable = !BodyCompositionCheck.unreliable(s)
         )

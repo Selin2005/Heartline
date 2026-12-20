@@ -40,10 +40,16 @@ daily progress and report page transitions.
   25 mm/s and 10 mm/mV. Longer traces and analysis notes continue onto further pages.
 - The cover opens as a compact sheet. Drag or tap the handle to expand it. Short displays and
   large fonts start expanded. Settings use a draft until Apply. Back leaves one step at a time.
-- Create prepares one private file. The viewer, Save, Share and the assistant icons use that
-  file. Tapping a compatible app icon passes the PDF and question immediately to that app.
-  From a result page the same action prepares a PDF without name or age. Turning off PDF
-  sharing with assistants hides these shortcuts.
+- Create prepares one private file for preview, saving and sharing. Assistant icons send
+  numerical readings as text. ECG and multi-reading exports use the selected PDF. Only
+  installed, compatible destinations appear. PDF access and assistant shortcuts have
+  separate switches. Manual language selection overrides the conversation language hint.
+- Historical body composition uses the selected measurement and older records only.
+  Age is computed at the measurement date. Fat, muscle and remaining mass form the ring.
+  Water and lean mass overlap those compartments and have separate cards.
+- The report uses A4 portrait pages with a measured overview, metric sections and an
+  ECG appendix. Draw graphs only from included reliable readings. Label estimates and
+  preserve notifications, confidence notes and opted-in symptoms in the detail view.
 - ECG details stay open. About combines the watch classification, available phone result and
   interpretation. Show the AF model score only for usable recordings with a valid score.
   Inline guidance and safety warnings precede assistant shortcuts.

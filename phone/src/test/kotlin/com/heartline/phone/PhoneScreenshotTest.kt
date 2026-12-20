@@ -112,7 +112,7 @@ class PhoneScreenshotTest(private val theme: String) {
 
     @Test fun home() = shot("home") {
         Scaffold(bottomBar = { OneUiBottomBar(Routes.HOME) {} }) { p ->
-            Box(Modifier.padding(p)) { HomeScreen(SampleData.home, onMeasure = {}, today = { com.heartline.phone.ui.history.TodayProgress(listOf(Metric.ECG,Metric.SPO2,Metric.STRESS), mapOf(Metric.SPO2 to com.heartline.shared.model.RecordSummary.Spo2(96,65,false),Metric.STRESS to com.heartline.shared.model.RecordSummary.Stress(24,null))) }) }
+            Box(Modifier.padding(p)) { HomeScreen(SampleData.home, today = { com.heartline.phone.ui.history.TodayProgress(listOf(Metric.ECG,Metric.SPO2,Metric.STRESS), mapOf(Metric.SPO2 to com.heartline.shared.model.RecordSummary.Spo2(96,65,false),Metric.STRESS to com.heartline.shared.model.RecordSummary.Stress(24,null))) }) }
         }
     }
 
@@ -129,6 +129,21 @@ class PhoneScreenshotTest(private val theme: String) {
     @Test fun ecgDetailAfib() = shot("ecg_detail_afib") { EcgDetailScreen(SampleData.ecgRecords[1], onBack = {}) }
 
     @Test fun fastEcg() = shot("ecg_fast") { EcgDetailScreen(SampleData.fastEcg, onRepeat = {}, onBack = {}) }
+
+    @Test fun bodyLargeFont() = shot("body_large_font", fontScale = 2f) {
+        Box(Modifier.width(320.dp)) {
+            BodyCompositionScreen(SampleData.body, onShare = {}, onBack = {}, animate = false)
+        }
+    }
+
+    @Test fun bodyHistory() = shot("body_history") {
+        BodyCompositionScreen(requireNotNull(SampleData.body.through(SampleData.body.entries[3].id)),
+            onShare = {}, onBack = {}, onDelete = {}, animate = false)
+    }
+
+    @Test fun bodyProgress() = shot("body_progress") {
+        BodyCompositionScreen(SampleData.body, onBack = {}, animate = false, listState = rememberLazyListState(initialFirstVisibleItemIndex = 4))
+    }
 
     @Test fun bodyCompact() = shot("body_compact", fontScale = 1.3f) {
         Box(Modifier.width(320.dp)) {

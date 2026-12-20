@@ -122,6 +122,9 @@ PHONE = [
     ]),
     ("body-composition", "Body composition", "Body fat, muscle, water and body type, with trends and ranges.", [
         ("body_composition", "Body composition"),
+        ("body_large_font", "Body composition at 200% font size"),
+        ("body_history", "Historical measurement"),
+        ("body_progress", "Progress and reference grid"),
         ("body_compact", "Body composition at larger text sizes"),
         ("body_composition_measures", "All measures"),
         ("body_composition_more", "Reference ranges and sensor details"),

@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import com.heartline.phone.R
+import com.heartline.phone.ui.components.label
 import com.heartline.phone.ui.share.ShareFormat
 import com.heartline.phone.ui.share.ShareRequest
 import java.io.File
@@ -16,6 +17,7 @@ import java.io.File
 /** The same immutable text that the user previews, with identity fields opt-in per export. */
 fun summaryRequest(context: Context, kind: String, title: String, summary: String, trend: com.heartline.phone.ui.share.ExportTrend? = null) = ShareRequest(
     kind = kind,
+    readingText = summary.removeSuffix(context.getString(R.string.not_a_diagnosis)).trim(),
     title = title,
     subtitle = trend?.title?.let { "${summary.lineSequence().first()} · $it" } ?: summary.lineSequence().take(2).joinToString(" · "),
     trend = trend,
@@ -114,4 +116,33 @@ internal fun paintSummary(title: String, body: String, start: Int, next: (Int) -
         }
         heading = false
     }
+}
+
+/** Keep the record's measured values separate from the app's quality and safety notes. */
+@androidx.compose.runtime.Composable
+internal fun readingRequest(
+    context: Context,
+    metric: com.heartline.shared.model.Metric,
+    summary: com.heartline.shared.model.RecordSummary,
+    at: String?,
+    fahrenheit: Boolean,
+    details: List<String> = summary.details(context.resources, fahrenheit),
+): ShareRequest {
+    val res = context.resources
+    val badge = summary.badge(res)
+    val measurements = listOfNotNull(at, summary.displayValue(res, fahrenheit))
+    val reason = guidanceFor(summary)
+    val assessment = listOfNotNull(reason?.let { res.getString(it.titleFor(summary)) }, badge).distinct()
+    val key = when (summary) {
+        is com.heartline.shared.model.RecordSummary.BloodPressure -> setOf(res.getString(R.string.bp_safety_high), res.getString(R.string.bp_safety_low))
+        is com.heartline.shared.model.RecordSummary.Stress -> setOf(details.firstOrNull())
+        else -> emptySet()
+    }
+    val extra = details.filter { it in key }
+    val facts = details.filterNot { it in key || it in assessment }
+    val full = (measurements + listOfNotNull(badge) + details + res.getString(R.string.not_a_diagnosis)).distinct()
+    return summaryRequest(context, metric.name, res.getString(metric.label), full.joinToString("\n")).copy(
+        readingText = if (metric == com.heartline.shared.model.Metric.ECG) null else (measurements + facts).joinToString("\n"),
+        assessment = (assessment + extra).distinct().joinToString("\n").ifBlank { null },
+    )
 }

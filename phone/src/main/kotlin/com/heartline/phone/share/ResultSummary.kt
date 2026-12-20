@@ -30,8 +30,6 @@ internal fun reportTime(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String
  * in a compact, unambiguous form, and a reminder that this is wellness data, not a diagnosis.
  */
 object ResultSummary {
-    fun prompt(res: Resources, custom: String?) = custom?.takeIf { it.isNotBlank() } ?: res.getString(R.string.ai_default_prompt)
-
     fun ecg(res: Resources, record: EcgRecordUi, person: String?, prompt: String): String = buildString {
         appendLine(prompt)
         appendLine()

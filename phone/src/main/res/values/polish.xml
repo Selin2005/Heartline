@@ -56,4 +56,19 @@
     <string name="analysis_score">AF model score %1$s (not your medical risk)</string>
     <string name="analysis_agree">Both assessments returned the same classification.</string>
     <string name="result_trend">Manual readings · Last 7 days</string>
+    <string name="ai_language">AI response language</string>
+    <string name="ai_shortcuts">Share with AI apps</string>
+    <string name="ai_auto">Automatic · conversation language</string>
+    <string name="ai_device">Device language</string>
+    <string name="ai_text_hint">Tap an app to send this measurement and your question as text.</string>
+    <string name="ai_get_insight">Get more insight</string>
+    <string name="ai_explore">Explore your report</string>
+    <string name="body_bmi_value">BMI %1$s</string>
+    <string name="body_water_value">Body water %1$s%%</string>
+    <string name="body_week">7 D</string>
+    <string name="body_history_hint">Two valid readings in this period will show a trend. Try measuring under similar conditions.</string>
+    <string name="body_matrix">Muscle and body fat</string>
+    <string name="body_sensor_source">Watch · Bioelectrical impedance (BIA)</string>
+    <string name="body_change_note">Change since the previous valid measurement</string>
+    <string name="body_stable">No change</string>
 </resources>

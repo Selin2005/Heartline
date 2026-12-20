@@ -277,16 +277,18 @@ private fun Option(label: String, checked: Boolean, onChange: (Boolean) -> Unit)
 }
 
 
+internal val LocalPdfAssistants = staticCompositionLocalOf { emptyList<AiTarget>() }
 internal val LocalAssistants = staticCompositionLocalOf { emptyList<AiTarget>() }
 internal val LocalSending = compositionLocalOf<String?> { null }
 
 @Composable
-internal fun AssistantTargets(targets: List<AiTarget>, onAi: (AiTarget) -> Unit, enabled: Boolean = true) {
+internal fun AssistantTargets(targets: List<AiTarget>, onAi: (AiTarget) -> Unit, enabled: Boolean = true, asText: Boolean = false) {
     if (targets.isEmpty()) return
     val colors = HeartlineTheme.colors
     val sending = LocalSending.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(R.string.paper_ai), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, color = colors.onSurfaceVariant)
+        Text(stringResource(if (asText) R.string.ai_get_insight else R.string.ai_explore), style = MaterialTheme.typography.titleSmall, color = colors.onBackground)
+        Text(stringResource(if (asText) R.string.ai_text_hint else R.string.paper_ai), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, color = colors.onSurfaceVariant)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             targets.forEach { target ->
                 val source = remember { MutableInteractionSource() }

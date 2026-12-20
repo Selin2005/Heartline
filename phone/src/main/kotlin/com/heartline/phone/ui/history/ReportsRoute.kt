@@ -223,12 +223,32 @@ fun RecordRoute(
         return
     }
     val metric = reading.entity.kind.metric
+    if (deleting && onDelete != null) AlertDialog(
+        onDismissRequest = { deleting = false },
+        title = { Text(stringResource(R.string.result_confirm_delete)) },
+        text = { Text(stringResource(R.string.result_delete_warning)) },
+        confirmButton = { TextButton(onClick = { deleting = false; onDelete(id) }) { Text(stringResource(R.string.result_remove)) } },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.action_cancel)) } },
+    )
+    if (metric == Metric.BODY_COMPOSITION) {
+        val vm: com.heartline.phone.ui.model.BodyCompositionViewModel = org.koin.androidx.compose.koinViewModel()
+        val body by vm.state.collectAsStateWithLifecycle()
+        val anchored = body.through(id)
+        if (anchored != null) androidx.compose.runtime.key(id) {
+            com.heartline.phone.ui.body.BodyCompositionScreen(
+                anchored, onBack, onHistory = onViewHistory?.let { open -> { open(metric) } },
+                onMeasureOnWatch = onRepeat?.let { repeat -> { repeat(metric) } }, onShare = share,
+                onDelete = onDelete?.let { { deleting = true } },
+            )
+        } else androidx.compose.material3.CircularProgressIndicator()
+        return
+    }
     val title = stringResource(metric.label)
     val time = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT).withZone(today().zone).format(java.time.Instant.ofEpochMilli(reading.entity.startedAtMs))
     val f = prefs?.temperatureFahrenheit == true
     val summary = reading.summary
-    val lines = listOfNotNull(summary.displayValue(context.resources, f), summary.badge(context.resources)) +
-        summary.details(context.resources, f, checks.firstOrNull { it.readingId == id })
+    val details = summary.details(context.resources, f, checks.firstOrNull { it.readingId == id })
+    val lines = listOfNotNull(summary.badge(context.resources)) + details
     val at = reading.entity.startedAtMs
     val history by remember(id, at) { records.observeRange(at - 7L * 86_400_000, at + 1) }.collectAsStateWithLifecycle(emptyList())
     val trend = remember(history, metric, f) {
@@ -246,7 +266,7 @@ fun RecordRoute(
                     unit, lower = point.second?.takeIf { value != null }?.toFloat())
             }
     }
-    val result = summaryRequest(context, metric.name, title, (listOf(time) + lines + context.getString(R.string.not_a_diagnosis)).joinToString("\n"))
+    val result = readingRequest(context, metric, summary, time, f, details)
     ReachabilityScaffold(title = title, subtitle = time, onBack = onBack, actions = {
         com.heartline.phone.ui.components.ResultActions(
             share = { share(result) },
@@ -255,7 +275,7 @@ fun RecordRoute(
         )
     }) {
         item {
-            RecordOverview(summary, f, lines.drop(1), Modifier.gutter())
+            RecordOverview(summary, f, lines, Modifier.gutter())
         }
         item { Guidance(summary, Modifier.gutter(), onAsk = { share(result.copy(destination = it)) }) }
         if (metric != Metric.ECG && trend.count { it.value != null } >= 3 && trend.lastOrNull()?.value != null) item {
@@ -267,11 +287,5 @@ fun RecordRoute(
         }
         onRepeat?.let { repeat -> item { TonalPillButton(stringResource(R.string.measure_again), { repeat(metric) }, Modifier.gutter()) } }
     }
-    if (deleting && onDelete != null) AlertDialog(
-        onDismissRequest = { deleting = false },
-        title = { Text(stringResource(R.string.result_confirm_delete)) },
-        text = { Text(stringResource(R.string.result_delete_warning)) },
-        confirmButton = { TextButton(onClick = { deleting = false; onDelete(id) }) { Text(stringResource(R.string.result_remove)) } },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.action_cancel)) } },
-    )
+
 }

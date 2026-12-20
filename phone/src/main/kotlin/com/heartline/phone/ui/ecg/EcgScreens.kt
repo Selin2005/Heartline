@@ -384,7 +384,7 @@ fun EcgDetailScreen(
             }
         }
         onAsk?.let { ask ->
-            item { Box(Modifier.gutter()) { com.heartline.phone.ui.share.AssistantTargets(com.heartline.phone.ui.share.LocalAssistants.current, ask) } }
+            item { Box(Modifier.gutter()) { com.heartline.phone.ui.share.AssistantTargets(com.heartline.phone.ui.share.LocalPdfAssistants.current, ask) } }
         }
         onRepeat?.let { repeat ->
             item { TonalPillButton(stringResource(R.string.measure_again), repeat, Modifier.gutter(), color = colors.ecg) }

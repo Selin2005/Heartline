@@ -281,7 +281,7 @@ class EcgPdfExporter(private val context: Context) {
     }
 }
 
-internal fun EcgReportPainter.appendTo(document: PdfDocument, data: EcgReportData, context: Context) {
+internal fun EcgReportPainter.appendTo(document: PdfDocument, data: EcgReportData, context: Context, appendix: Int? = null) {
     var overflow = false
     val sheets = if (data.samples.isEmpty() || data.sampleRateHz <= 0) sequenceOf(data) else data.pages()
     for (sheet in sheets) {
@@ -290,7 +290,13 @@ internal fun EcgReportPainter.appendTo(document: PdfDocument, data: EcgReportDat
             sheet.copy(recordingDetails = emptyList(), explanation = context.getString(com.heartline.datalayer.R.string.ecg_continue))
         }
         val page = document.startPage(PdfDocument.PageInfo.Builder(EcgStripLayout.PAGE_WIDTH_PT, EcgStripLayout.PAGE_HEIGHT_PT, document.pages.size + 1).create())
-        try { draw(page.canvas, printable) } finally { document.finishPage(page) }
+        try {
+            draw(page.canvas, printable)
+            if (appendix != null) {
+                page.canvas.drawText("ECG   /   " + appendix + "     ·     " + page.info.pageNumber, 458f, 29f,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9f; color = Color.DKGRAY })
+            }
+        } finally { document.finishPage(page) }
     }
     if (overflow) drawSummary(document, data.title, buildString {
         appendLine(data.recordedAt)

@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import com.heartline.phone.report.EcgReportBuilder
 import com.heartline.shared.model.RecordKind
 import com.heartline.shared.model.Symptom
 import com.heartline.shared.sync.PhoneSyncEngine
@@ -171,6 +170,8 @@ class SettingsViewModel(
 
     fun setAiPrompt(prompt: String?) = viewModelScope.launch { settings.setAiPrompt(prompt) }
 
+    fun setAiLanguage(code: String) = viewModelScope.launch { settings.setAiLanguage(code) }
+    fun setAiEnabled(on: Boolean) = viewModelScope.launch { settings.setAiEnabled(on) }
     fun setAiAttachPdf(on: Boolean) = viewModelScope.launch { settings.setAiAttachPdf(on) }
 
     fun setReportName(choice: com.heartline.shared.profile.ReportName) = viewModelScope.launch { settings.setReportName(choice) }

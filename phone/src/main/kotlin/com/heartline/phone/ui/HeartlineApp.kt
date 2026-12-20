@@ -4,9 +4,6 @@
 package com.heartline.phone.ui
 
 import com.heartline.phone.ui.history.summaryRequest
-import com.heartline.phone.ui.history.details
-import com.heartline.phone.ui.history.badge
-import com.heartline.phone.ui.history.displayValue
 import com.heartline.phone.ui.components.label
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -232,8 +229,8 @@ fun HeartlineApp(
     val shareVm: com.heartline.phone.ui.share.ShareViewModel = koinViewModel()
     val sharing by shareVm.sharing.collectAsStateWithLifecycle()
     var assistants by remember { mutableStateOf(emptyList<com.heartline.phone.share.AiTarget>()) }
-    LifecycleResumeEffect(sharing.attachPdf) {
-        assistants = if (sharing.attachPdf) com.heartline.phone.share.AiShare.available(context).filter { it.acceptsPdf } else emptyList()
+    LifecycleResumeEffect(sharing.aiEnabled, sharing.attachPdf) {
+        assistants = if (sharing.aiEnabled) com.heartline.phone.share.AiShare.available(context) else emptyList()
         onPauseOrDispose {}
     }
     val share = rememberShareSheet(shareVm, assistants)
@@ -321,7 +318,8 @@ fun HeartlineApp(
         val bottom = PaddingValues(bottom = padding.calculateBottomPadding())
         Box(Modifier.fillMaxSize().padding(bottom).consumeWindowInsets(bottom)) {
             CompositionLocalProvider(
-                com.heartline.phone.ui.share.LocalAssistants provides assistants,
+                com.heartline.phone.ui.share.LocalAssistants provides assistants.filter { it.acceptsText },
+                com.heartline.phone.ui.share.LocalPdfAssistants provides assistants.filter { sharing.attachPdf && it.acceptsPdf },
                 com.heartline.phone.ui.share.LocalSending provides shareVm.request?.destination?.packageName,
                 com.heartline.phone.ui.history.LocalGuidanceSettings provides settings, LocalOpenAppHome provides if (standalone) openHome else null) {
             NavHost(navController, startDestination = Routes.HOME) {
@@ -345,7 +343,6 @@ fun HeartlineApp(
                             TodayCard(onMeasure = measure, onRecord = showRecord, onSetup = { navController.navigate(Routes.SETTINGS) })
                             NotificationOptIn { navController.navigate(Routes.NOTIFICATIONS) }
                         },
-                        onMeasure = measure,
                         versionMismatch = updatePrefs?.watchVersion?.takeIf { it != BuildConfig.VERSION_NAME }?.let { it to BuildConfig.VERSION_NAME },
                         updateReady = updatePrefs?.ready?.version?.takeIf { it != BuildConfig.VERSION_NAME },
                         onUpdates = { navController.navigate(Routes.UPDATES) },
@@ -455,6 +452,8 @@ fun HeartlineApp(
                         sharing = sharingPrefs,
                         onAiPrompt = vm::setAiPrompt,
                         onAiAttachPdf = vm::setAiAttachPdf,
+                        onAiEnabled = vm::setAiEnabled,
+                        onAiLanguage = vm::setAiLanguage,
                         onReportName = vm::setReportName,
                         quickTileMetric = quickTileMetric,
                         onQuickTileMetric = { m -> scope.launch { QuickTilePrefs.setMetric(context, m) } },
@@ -593,12 +592,8 @@ fun HeartlineApp(
                     val id = current?.recordId
                     val saved = id?.let { remember(it) { records.observe(it) }.collectAsStateWithLifecycle(null).value }
                     val result = (saved?.summary ?: current?.summary)?.let { summary ->
-                        val res = context.resources
-                        val lines = listOfNotNull(
-                            (saved?.entity?.startedAtMs ?: current?.startedAtMs)?.takeIf { it > 0 }?.let { com.heartline.phone.share.reportTime(it) },
-                            summary.displayValue(res, fahrenheit), summary.badge(res),
-                        ) + summary.details(res, fahrenheit) + context.getString(R.string.not_a_diagnosis)
-                        summaryRequest(context, metric.name, context.getString(metric.label), lines.joinToString("\n"))
+                        val time = (saved?.entity?.startedAtMs ?: current?.startedAtMs)?.takeIf { it > 0 }?.let { com.heartline.phone.share.reportTime(it) }
+                        com.heartline.phone.ui.history.readingRequest(context, metric, summary, time, fahrenheit)
                     }
                     com.heartline.phone.ui.measure.MeasureScreen(
                         current?.copy(summary = saved?.summary ?: current.summary),

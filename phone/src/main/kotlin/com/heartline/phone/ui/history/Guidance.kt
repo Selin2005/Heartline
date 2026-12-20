@@ -73,7 +73,7 @@ internal fun Guidance(summary: RecordSummary, modifier: Modifier = Modifier, onA
     if (reason == null && (onAsk == null || targets.isEmpty())) return
     Column(modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (reason != null) GuidanceSteps(summary, reason)
-        if (onAsk != null) AssistantTargets(targets, onAsk)
+        if (onAsk != null) AssistantTargets(targets, onAsk, asText = true)
     }
 }
 
@@ -81,15 +81,7 @@ internal fun Guidance(summary: RecordSummary, modifier: Modifier = Modifier, onA
 private fun GuidanceSteps(summary: RecordSummary, reason: GuidanceReason) {
     val colors = HeartlineTheme.colors
     val tint = if (reason == GuidanceReason.BP_SAFETY || reason == GuidanceReason.OXYGEN_LOW) colors.statusAlert else colors.statusWarn
-    val title = when (reason) {
-        GuidanceReason.BP_SAFETY -> if ((summary as RecordSummary.BloodPressure).safety == BpSafety.LOW) R.string.result_low else R.string.result_high
-        GuidanceReason.OXYGEN_LOW -> R.string.result_oxygen
-        GuidanceReason.OXYGEN_SIGNAL, GuidanceReason.ECG_CONTACT -> R.string.timeline_uncertain
-        GuidanceReason.PULSE_CONTEXT -> R.string.result_pulse
-        GuidanceReason.STRESS -> R.string.widget_stress_high
-        GuidanceReason.CUFF -> R.string.timeline_cuff
-        GuidanceReason.ECG_REVIEW -> R.string.result_review
-    }
+    val title = reason.titleFor(summary)
     val instruction = stringResource(when (reason) {
         GuidanceReason.OXYGEN_SIGNAL -> R.string.steps_signal
         GuidanceReason.OXYGEN_LOW -> R.string.steps_oxygen
@@ -128,3 +120,13 @@ private fun GuidanceSteps(summary: RecordSummary, reason: GuidanceReason) {
         }
     }
 }
+
+internal fun GuidanceReason.titleFor(summary: RecordSummary) = when (this) {
+        GuidanceReason.BP_SAFETY -> if ((summary as RecordSummary.BloodPressure).safety == BpSafety.LOW) R.string.result_low else R.string.result_high
+        GuidanceReason.OXYGEN_LOW -> R.string.result_oxygen
+        GuidanceReason.OXYGEN_SIGNAL, GuidanceReason.ECG_CONTACT -> R.string.timeline_uncertain
+        GuidanceReason.PULSE_CONTEXT -> R.string.result_pulse
+        GuidanceReason.STRESS -> R.string.widget_stress_high
+        GuidanceReason.CUFF -> R.string.timeline_cuff
+        GuidanceReason.ECG_REVIEW -> R.string.result_review
+    }

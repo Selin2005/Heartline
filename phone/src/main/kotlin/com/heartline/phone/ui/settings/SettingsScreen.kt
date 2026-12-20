@@ -4,6 +4,7 @@
 package com.heartline.phone.ui.settings
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Language
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
@@ -189,6 +190,8 @@ fun SettingsScreen(
     listState: LazyListState = rememberLazyListState(),
     sharing: SettingsRepository.SharingPrefs = SettingsRepository.SharingPrefs(),
     onAiPrompt: (String?) -> Unit = {},
+    onAiEnabled: (Boolean) -> Unit = {},
+    onAiLanguage: (String) -> Unit = {},
     onAiAttachPdf: (Boolean) -> Unit = {},
     onReportName: (ReportName) -> Unit = {},
     quickTileMetric: Metric = Metric.SPO2,
@@ -580,6 +583,39 @@ fun SettingsScreen(
                             showDivider = true,
                             onClick = { picker = Picker.Name },
                         )
+                        SwitchRow(
+                            stringResource(R.string.ai_shortcuts),
+                            leading = { IconBadge(Icons.Rounded.AutoAwesome, colors.primary) },
+                            checked = sharing.aiEnabled, onChange = onAiEnabled,
+                        )
+                        var choosing by rememberSaveable { mutableStateOf(false) }
+                        val languages = listOf("auto", "device") + java.util.Locale.getISOLanguages().sortedBy { java.util.Locale.forLanguageTag(it).displayLanguage }
+                        val automatic = stringResource(R.string.ai_auto)
+                        val device = stringResource(R.string.ai_device)
+                        fun language(code: String) = when (code) {
+                            "auto" -> automatic
+                            "device" -> device
+                            else -> java.util.Locale.forLanguageTag(code).displayLanguage
+                        }
+                        CardRow(
+                            stringResource(R.string.ai_language), subtitle = language(sharing.language),
+                            leading = { IconBadge(Icons.Rounded.Language, colors.primary) },
+                            showDivider = true, onClick = { choosing = true },
+                        )
+                        if (choosing) AlertDialog(
+                            onDismissRequest = { choosing = false },
+                            title = { Text(stringResource(R.string.ai_language)) },
+                            text = {
+                                androidx.compose.foundation.lazy.LazyColumn {
+                                    items(languages.size) { i ->
+                                        val code = languages[i]
+                                        TextButton(onClick = { choosing = false; onAiLanguage(code) }, modifier = Modifier.fillMaxWidth()) {
+                                            Text(language(code) + if (code == sharing.language) " ✓" else "")
+                                        }
+                                    }
+                                }
+                            }, confirmButton = {},
+                        )
                         CardRow(
                             stringResource(R.string.settings_ai_prompt),
                             subtitle = sharing.prompt ?: stringResource(R.string.settings_ai_prompt_default),
@@ -658,7 +694,7 @@ fun SettingsScreen(
     }
 
     if (editingPrompt) {
-        val default = stringResource(R.string.ai_default_prompt)
+        val default = ""
         var text by rememberSaveable { mutableStateOf(sharing.prompt ?: default) }
         AlertDialog(
             onDismissRequest = { editingPrompt = false },

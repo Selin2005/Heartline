@@ -700,7 +700,6 @@
     <string name="period_day">Day</string>
     <string name="period_week">Week</string>
     <string name="period_month">Month</string>
-    <string name="ai_default_prompt">Please explain these heart measurements from my watch in plain language. What do they suggest, and is there anything I should ask a doctor about? This is not a diagnosis.</string>
     <string name="ai_ecg_header">Single-lead ECG (Lead I) recorded with a Galaxy Watch and the Heartline app:</string>
     <string name="ai_bp_header">Blood pressure estimates from a Galaxy Watch (Heartline, calibrated with a cuff):</string>
     <string name="ai_hr_header">Heart rate from a Galaxy Watch (Heartline):</string>
@@ -726,9 +725,9 @@
     <string name="ai_consent_body">Your results will be sent to %1$s. From then on, how they are stored and used depends on that app\'s privacy policy, not Heartline\'s.</string>
     <string name="ai_consent_ok">Share</string>
     <string name="settings_sharing">Sharing</string>
-    <string name="settings_ai_prompt">Question sent to AI apps</string>
-    <string name="settings_ai_prompt_default">Default: explain my results in plain language</string>
-    <string name="settings_ai_attach_pdf">Allow sending PDFs to AI apps by tapping their icons</string>
+    <string name="settings_ai_prompt">Additional instructions</string>
+    <string name="settings_ai_prompt_default">Optional question for your assistant</string>
+    <string name="settings_ai_attach_pdf">Allow PDF attachments for ECG and reports</string>
     <string name="settings_report_name">Name on reports and exports</string>
     <string name="report_name_preferred">Preferred name (nickname)</string>
     <string name="report_name_full">Full name</string>

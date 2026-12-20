@@ -67,7 +67,6 @@ fun HomeScreen(
     unread: Int = 0,
     onAlerts: () -> Unit = {},
     today: (@Composable () -> Unit)? = null,
-    onMeasure: ((Metric) -> Unit)? = null,
     onInstallUpdate: () -> Unit = onUpdates,
 ) {
     val latest = state.latestEcg
@@ -119,16 +118,7 @@ fun HomeScreen(
             }
         }
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                com.heartline.phone.ui.components.SectionHeader(stringResource(R.string.dash_health), Modifier.weight(1f))
-                onMeasure?.let { measure ->
-                    var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-                    com.heartline.phone.ui.components.LinkButton(stringResource(R.string.dash_measure_now), { open = true }, Modifier.gutter())
-                    if (open) com.heartline.phone.ui.history.ChoiceDialog(
-                        R.string.dash_measure_now, Metric.entries, Metric.HEART_RATE, { it.label }, { open = false },
-                    ) { open = false; measure(it) }
-                }
-            }
+            com.heartline.phone.ui.components.SectionHeader(stringResource(R.string.dash_health))
         }
         item {
             MetricCard(

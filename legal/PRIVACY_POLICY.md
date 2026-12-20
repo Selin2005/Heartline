@@ -35,8 +35,8 @@ read from or write to Samsung Health, Google Fit or Health Connect.
   Google account. The flip side: if you lose or reset a device, the data on it is gone unless you
   exported it.
 - **Exports and sharing:** Files are prepared locally on request. Tapping an assistant icon
-  sends your health PDF and question directly to the chosen app. Its privacy policy governs
-  that information. You can turn off PDF sharing with assistants in Settings. Other exports
+  sends the selected measurement as text, or an ECG or report as a PDF, with a question directly to the chosen app. Its privacy policy governs
+  that information. You can turn off assistant shortcuts or PDF attachments in Settings. Other exports
   go only to a destination you select.
 
 ## 3. Diagnostic logs

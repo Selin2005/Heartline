@@ -39,7 +39,6 @@ import com.heartline.phone.data.SettingsRepository
 import com.heartline.phone.share.AiShare
 import com.heartline.phone.share.AiTarget
 import com.heartline.phone.share.FileNames
-import com.heartline.phone.share.ResultSummary
 import com.heartline.phone.ui.theme.HeartlineTheme
 import com.heartline.shared.profile.UserProfile
 import kotlinx.coroutines.Dispatchers
@@ -75,12 +74,14 @@ data class ShareRequest(
     val trend: ExportTrend? = null,
     val editor: com.heartline.phone.ui.history.ReportEditor? = null,
     val destination: AiTarget? = null,
+    val readingText: String? = null,
+    val assessment: String? = null,
 ) {
     internal val preferenceKey get() = if (kind == "AfterGettingUp") kind else metric?.name ?: kind
 }
 
 class ShareViewModel(private val settings: SettingsRepository, profiles: ProfileRepository) : ViewModel() {
-    val sharing: StateFlow<SettingsRepository.SharingPrefs> = settings.sharing.stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.SharingPrefs())
+    val sharing: StateFlow<SettingsRepository.SharingPrefs> = settings.sharing.stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.SharingPrefs(aiEnabled = false))
     val profile: StateFlow<UserProfile?> = profiles.profile.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     // Keep the choices and one immutable preview during rotation and while Android picks a folder.
@@ -131,7 +132,7 @@ class ShareViewModel(private val settings: SettingsRepository, profiles: Profile
         val req = request ?: return
         val person = profile.value?.reportName(sharing.value.reportName)?.takeIf { choice.includeName && !format.raw }
         val subject = profile.value?.takeIf { choice.includeAge && !format.raw }
-        val prompt = ResultSummary.prompt(context.resources, sharing.value.prompt)
+        val prompt = com.heartline.phone.share.HealthPromptBuilder.build(req, sharing.value)
         val fileName = FileNames.sanitize(choice.fileName, format.extension, FileNames.default(req.kind, null, started))
         busy = true
         error = null
@@ -143,7 +144,7 @@ class ShareViewModel(private val settings: SettingsRepository, profiles: Profile
                     val age = subject?.age()?.let { context.resources.getQuantityString(R.plurals.profile_age, it, it) }
                     val identity = listOfNotNull(person, age).joinToString(", ").ifBlank { null }
                     val summary = if (raw) "" else req.text("", identity).trim()
-                    val aiText = if (format.extension == "pdf" && req.allowAi) prompt else ""
+                    val aiText = if (!raw && (req.readingText != null || format.extension == "pdf") && req.allowAi) prompt else ""
                     // A previous URI grant must never confer access to a later file with the same name.
                     val unique = "${UUID.randomUUID()}.${format.extension}"
                     val temp = format.build(unique, person, subject)
@@ -267,6 +268,13 @@ fun rememberShareSheet(vm: ShareViewModel = koinViewModel(), assistants: List<Ai
             else -> vm.save(app, uri, file)
         }
     }
+    var lastSent by remember { mutableStateOf<Long?>(null) }
+    fun readyToSend(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastSent?.let { now - it < 850L } == true) return false
+        lastSent = now
+        return true
+    }
     fun launch(action: () -> Unit) {
         try {
             action()
@@ -286,8 +294,17 @@ fun rememberShareSheet(vm: ShareViewModel = koinViewModel(), assistants: List<Ai
         val person = profile?.reportName(prefs.reportName)
         var editSettings by rememberSaveable { mutableStateOf(false) }
         val destination = request.destination
+        val asText = request.readingText != null
+        val targets = assistants.filter { prefs.aiEnabled && if (asText) it.acceptsText else prefs.attachPdf && it.acceptsPdf }
+        fun sendText(target: AiTarget) {
+            if (target !in targets || !request.allowAi || !readyToSend()) return
+            val message = com.heartline.phone.share.HealthPromptBuilder.build(request, prefs)
+            launch { context.startActivity(AiShare.intent(context, target, message, null)) }
+        }
         fun handOff(target: AiTarget, report: PreparedReport) {
-            if (vm.busy || pendingPath != null || vm.preview !== report || !prefs.attachPdf) return
+            if (vm.busy || pendingPath != null || vm.preview !== report || target !in targets) return
+            if (asText) return sendText(target)
+            if (!readyToSend()) return
             launch {
                 check(target.acceptsPdf && report.mime == "application/pdf" && report.aiText.isNotBlank())
                 context.startActivity(AiShare.intent(context, target, report.aiText, report.file, report.mime))
@@ -300,7 +317,10 @@ fun rememberShareSheet(vm: ShareViewModel = koinViewModel(), assistants: List<Ai
             }
             androidx.compose.runtime.LaunchedEffect(request, preview, vm.busy) {
                 if (vm.busy || vm.request !== request) return@LaunchedEffect
-                if (!prefs.attachPdf || !destination.acceptsPdf || !request.allowAi) {
+                if (asText) {
+                    sendText(destination)
+                    vm.close()
+                } else if (destination !in targets || !request.allowAi) {
                     vm.close()
                 } else if (preview == null) {
                     vm.prepare(app, ShareSelection(0, FileNames.default(request.kind, null, vm.started), false, false), formats.first { it.extension == "pdf" })
@@ -339,7 +359,7 @@ fun rememberShareSheet(vm: ShareViewModel = koinViewModel(), assistants: List<Ai
                     Surface(color = colors.background, contentColor = colors.onBackground) {
                         SharePreview(
                             report = preview, title = request.title, subtitle = request.subtitle,
-                            targets = if (preview.aiText.isBlank()) emptyList() else assistants,
+                            targets = if (preview.aiText.isBlank()) emptyList() else targets, asText = asText,
                             onEdit = { if (!vm.busy) { editSettings = true; vm.edit() } },
                             onBack = ::back,
                         onSave = saveAction@{

@@ -219,7 +219,10 @@ fun MetricDetailScreen(state: MetricDetailUi, onBack: (() -> Unit)? = null, onHi
                     current.details.forEach { (key, value) -> add("${context.getString(key)} · $value") }
                     add(context.getString(R.string.not_a_diagnosis))
                 }
-                onShare(com.heartline.phone.ui.history.summaryRequest(context, state.metric.name, context.getString(state.metric.label), summary.joinToString("\n")))
+                onShare(com.heartline.phone.ui.history.summaryRequest(context, state.metric.name, context.getString(state.metric.label), summary.joinToString("\n")).let { request ->
+                    if (current.fromWatch) request.copy(readingText = null)
+                    else request.copy(assessment = if (current.lowConfidence) context.getString(R.string.trend_limited) else null)
+                })
             }
         },
         onBack = onBack,

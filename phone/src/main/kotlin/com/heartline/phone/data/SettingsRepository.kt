@@ -35,6 +35,8 @@ class SettingsRepository(private val context: Context, private val now: () -> Lo
         val DEMO_PURGED = booleanPreferencesKey("demo_purged")
         val MONITOR_JSON = stringPreferencesKey("monitor_json")
         val AI_CONSENT = booleanPreferencesKey("ai_consent")
+        val AI_ENABLED = booleanPreferencesKey("ai_enabled")
+        val AI_LANGUAGE = stringPreferencesKey("ai_language")
         val AI_PROMPT = stringPreferencesKey("ai_prompt")
         val AI_ATTACH_PDF = booleanPreferencesKey("ai_attach_pdf")
         val REPORT_NAME = stringPreferencesKey("report_name")
@@ -74,6 +76,8 @@ class SettingsRepository(private val context: Context, private val now: () -> Lo
         val prompt: String? = null,
         val attachPdf: Boolean = true,
         val reportName: ReportName = ReportName.PREFERRED_NAME,
+        val aiEnabled: Boolean = true,
+        val language: String = "auto",
     )
 
     val sharing: Flow<SharingPrefs> = context.settingsStore.data.map {
@@ -82,6 +86,8 @@ class SettingsRepository(private val context: Context, private val now: () -> Lo
             it[Keys.AI_PROMPT],
             it[Keys.AI_ATTACH_PDF] ?: true,
             ReportName.entries.firstOrNull { name -> name.name == it[Keys.REPORT_NAME] } ?: ReportName.PREFERRED_NAME,
+            it[Keys.AI_ENABLED] ?: it[Keys.AI_ATTACH_PDF] ?: true,
+            it[Keys.AI_LANGUAGE] ?: "auto",
         )
     }
 
@@ -97,8 +103,19 @@ class SettingsRepository(private val context: Context, private val now: () -> Lo
         context.settingsStore.edit { if (prompt.isNullOrBlank()) it.remove(Keys.AI_PROMPT) else it[Keys.AI_PROMPT] = prompt }
     }
 
+    suspend fun setAiEnabled(on: Boolean) {
+        context.settingsStore.edit { it[Keys.AI_ENABLED] = on }
+    }
+
+    suspend fun setAiLanguage(code: String) {
+        context.settingsStore.edit { it[Keys.AI_LANGUAGE] = code }
+    }
+
     suspend fun setAiAttachPdf(on: Boolean) {
-        context.settingsStore.edit { it[Keys.AI_ATTACH_PDF] = on }
+        context.settingsStore.edit {
+            if (it[Keys.AI_ENABLED] == null) it[Keys.AI_ENABLED] = it[Keys.AI_ATTACH_PDF] ?: true
+            it[Keys.AI_ATTACH_PDF] = on
+        }
     }
 
     val onboarded: Flow<Boolean> = context.settingsStore.data.map { it[Keys.ONBOARDED] ?: false }

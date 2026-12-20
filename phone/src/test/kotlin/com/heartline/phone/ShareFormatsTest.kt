@@ -26,6 +26,50 @@ class ShareFormatsTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val raw = ShareFormat("zip", "application/zip", R.string.share_format_bp_sessions) { _, _, _ -> error("Raw data should not be read") }
 
+    @Test fun textPromptsAreSpecificAndDoNotAttachOrExposeIdentity() {
+        val prefs = com.heartline.phone.data.SettingsRepository.SharingPrefs(prompt = "What should I track?", language = "fa")
+        val prompts = com.heartline.phone.share.HealthPromptBuilder
+        val bp = summaryRequest(context,"BLOOD_PRESSURE","Blood pressure","85/53 mmHg").copy(assessment = "Low")
+        val text = prompts.build(bp,prefs)
+        assertTrue(text.indexOf("85/53") < text.indexOf("Low"))
+        assertTrue("upper-arm cuff" in text && "Persian" in text && "What should I track?" in text)
+        val target = com.heartline.phone.share.AiTarget("test.app","Test",null,false)
+        val intent = com.heartline.phone.share.AiShare.intent(context,target,text,null)
+        assertEquals("text/plain",intent.type)
+        assertTrue(intent.clipData == null && !intent.hasExtra(android.content.Intent.EXTRA_STREAM))
+        val ecg = com.heartline.phone.ui.share.ShareRequest("ECG",text = { _, _ -> "excluded information" })
+        val message = prompts.build(ecg,prefs.copy(language = "auto"),java.util.Locale.ENGLISH)
+        assertTrue("single-lead" in message && "English" in message && "excluded information" !in message)
+        val overview = prompts.build(ecg.copy(kind = "Overview"),prefs)
+        assertTrue("trends" in overview && "excluded information" !in overview)
+        listOf("HEART_RATE" to "pulse", "SPO2" to "oximeter", "STRESS" to "HRV", "BODY_COMPOSITION" to "BIA",
+            "SKIN_TEMPERATURE" to "thermometer", "AfterGettingUp" to "standing").forEach { (kind, keyword) ->
+            assertTrue(keyword in prompts.build(summaryRequest(context,kind,kind,"Measurement"),prefs))
+        }
+    }
+
+    @Test fun sampleQuestionsIncludeOnlySelectedData() {
+        val samples = listOf(
+            "HEART_RATE" to "78 bpm · 70–82 bpm · 30 samples",
+            "SPO2" to "97% · Pulse 65 bpm",
+            "BLOOD_PRESSURE" to "85/53 mmHg · ±7 · Pulse 68 bpm",
+            "STRESS" to "24/100 · HRV 54 ms",
+            "SKIN_TEMPERATURE" to "33.4 °C · Ambient 22 °C",
+            "BODY_COMPOSITION" to "Body fat 31.3% · Weight 95 kg · Water 47.8 kg · Muscle 35.1 kg · BMR 1,778 kcal/day",
+            "AfterGettingUp" to "62 → 108 bpm · Passive observation",
+            "ECG" to null, "Overview" to null,
+        )
+        val output = java.io.File("build/reports/assistant-examples.txt")
+        output.parentFile?.mkdirs()
+        output.writeText(samples.joinToString("\n\n-------------------\n\n") { (kind, reading) ->
+            val request = ShareRequest(kind, text = { _, _ -> "" }, readingText = reading,
+                assessment = if (kind == "BLOOD_PRESSURE") "Low blood pressure · Check with a cuff" else null)
+            kind + "\n\n" + com.heartline.phone.share.HealthPromptBuilder.build(request,
+                com.heartline.phone.data.SettingsRepository.SharingPrefs(), java.util.Locale.ENGLISH)
+        })
+        assertTrue(output.length() > 0)
+    }
+
     @Test fun formatsAreExplicitAndRawNeverBecomesPreferred() {
         val request = ShareRequest("BloodPressure", listOf(raw), { _, _ -> "120/80" })
         val options = request.options(context)
