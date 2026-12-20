@@ -62,7 +62,10 @@ data class WidgetSnapshot(
 
     data class Ecg(val result: EcgResult, val at: String, val bpm: Int?)
 
-    data class Bp(val systolic: Int, val diastolic: Int, val category: BpCategory, val at: String)
+    data class Bp(val systolic: Int, val diastolic: Int, val category: BpCategory, val at: String, val uncertain: Boolean = false) {
+        val safety get() = com.heartline.shared.bp.BpSafety.of(systolic, diastolic)
+        val showCategory get() = !uncertain && safety == com.heartline.shared.bp.BpSafety.NONE
+    }
 
     data class Reading(val value: String, val unit: String?, val at: String)
 
@@ -119,7 +122,8 @@ object WidgetSnapshots {
         }
         val bp = records[RecordKind.BLOOD_PRESSURE].orEmpty().firstOrNull()?.let { r ->
             val s = r.summary as RecordSummary.BloodPressure
-            WidgetSnapshot.Bp(s.systolic, s.diastolic, BpCategory.of(s.systolic, s.diastolic), at(r.entity.startedAtMs))
+            WidgetSnapshot.Bp(s.systolic, s.diastolic, BpCategory.of(s.systolic, s.diastolic), at(r.entity.startedAtMs),
+                s.rangeOnly || s.beyondCalibration || (s.uncertainty ?: 0) > com.heartline.shared.bp.BpEstimator.RANGE_ONLY_SD)
         }
         val stress = records[RecordKind.STRESS].orEmpty().firstOrNull()?.let { r ->
             val s = r.summary as RecordSummary.Stress

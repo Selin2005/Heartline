@@ -211,7 +211,7 @@ fun BpHomeScreen(
                     Spacer(Modifier.height(14.dp))
                     if (latest.wideRange) {
                         Text(stringResource(R.string.bp_wide_range), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    } else {
+                    } else if (latest.safety == com.heartline.shared.bp.BpSafety.NONE && !latest.beyondCalibration) {
                         CategoryScale(latest.category)
                     }
                 }

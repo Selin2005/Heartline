@@ -66,18 +66,18 @@ private fun c(argb: Long) = Color(argb)
 
 val LightHeartlineColors = with(Palette.Light) {
     HeartlineColors(
-        c(BACKGROUND), c(SURFACE), c(SURFACE_VARIANT), c(ON_BACKGROUND), c(ON_SURFACE_VARIANT), c(DIVIDER),
-        c(PRIMARY), c(ECG), c(BP), c(SPO2), c(TEMP), c(BODY), c(STRESS), c(HEART_RATE),
-        c(STATUS_NORMAL), c(STATUS_WARN), c(STATUS_ALERT), c(ECG_GRID_MAJOR), c(ECG_GRID_MINOR), c(ECG_TRACE),
+        Color(0xFFFAFAFA), Color(0xFFFFFFFF), Color(0xFFF2F2F2), Color(0xFF101010), Color(0xFF606060), Color(0xFFEAEAEA),
+        Color(0xFF171717), c(ECG), c(BP), c(SPO2), c(TEMP), c(BODY), c(STRESS), c(HEART_RATE),
+        Color(0xFF13754B), Color(0xFF925500), Color(0xFFBD2535), c(ECG_GRID_MAJOR), c(ECG_GRID_MINOR), c(ECG_TRACE),
         isDark = false,
     )
 }
 
 val DarkHeartlineColors = with(Palette.Dark) {
     HeartlineColors(
-        c(BACKGROUND), c(SURFACE), c(SURFACE_VARIANT), c(ON_BACKGROUND), c(ON_SURFACE_VARIANT), c(DIVIDER),
-        c(PRIMARY), c(ECG), c(BP), c(SPO2), c(TEMP), c(BODY), c(STRESS), c(HEART_RATE),
-        c(STATUS_NORMAL), c(STATUS_WARN), c(STATUS_ALERT), c(ECG_GRID_MAJOR), c(ECG_GRID_MINOR), c(ECG_TRACE),
+        Color(0xFF000000), Color(0xFF101010), Color(0xFF191919), Color(0xFFF8F8F8), Color(0xFFB8B8B8), Color(0xFF303030),
+        Color(0xFFF5F5F5), c(ECG), c(BP), c(SPO2), c(TEMP), c(BODY), c(STRESS), c(HEART_RATE),
+        Color(0xFF52DDA1), Color(0xFFFFC061), Color(0xFFFF6977), c(ECG_GRID_MAJOR), c(ECG_GRID_MINOR), c(ECG_TRACE),
         isDark = true,
     )
 }
@@ -141,7 +141,7 @@ fun HeartlineTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
             error = colors.statusAlert,
         )
     }
-    CompositionLocalProvider(LocalHeartlineColors provides colors) {
+    CompositionLocalProvider(LocalHeartlineColors provides colors, androidx.compose.material3.LocalContentColor provides colors.onBackground) {
         MaterialTheme(colorScheme = scheme, typography = HeartlineTypography, content = content)
     }
 }

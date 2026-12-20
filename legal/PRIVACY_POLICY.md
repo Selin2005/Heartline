@@ -34,10 +34,10 @@ read from or write to Samsung Health, Google Fit or Health Connect.
 - **Backups:** Heartline opts out of Android cloud backup, so its data is not copied to your
   Google account. The flip side: if you lose or reset a device, the data on it is gone unless you
   exported it.
-- **Exports and sharing:** PDF reports, images, CSV and JSON exports are created only when you
-  tap *Share* or *Export*, and go only to the app or person you pick. The optional *Share with
-  AI* feature hands a summary to an AI app installed on your phone, only after you confirm, and
-  under that app's privacy policy.
+- **Exports and sharing:** Files are prepared locally on request. Tapping an assistant icon
+  sends your health PDF and question directly to the chosen app. Its privacy policy governs
+  that information. You can turn off PDF sharing with assistants in Settings. Other exports
+  go only to a destination you select.
 
 ## 3. Diagnostic logs
 To help fix problems, the apps can keep a **diagnostic log** on each device: what the app did,

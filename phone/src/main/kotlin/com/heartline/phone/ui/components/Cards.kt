@@ -3,6 +3,8 @@
 
 package com.heartline.phone.ui.components
 
+import com.heartline.phone.ui.theme.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,9 +52,9 @@ fun RoundedCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .depth(Dimens.cardShape, Depth.CARD)
             .clip(Dimens.cardShape)
             .background(HeartlineTheme.colors.surface)
-            .border(1.dp, HeartlineTheme.colors.divider.copy(alpha = 0.55f), Dimens.cardShape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(contentPadding),
         content = content,

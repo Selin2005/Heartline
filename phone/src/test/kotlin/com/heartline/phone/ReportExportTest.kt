@@ -28,6 +28,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.GraphicsMode
+import com.heartline.phone.ui.history.badge
+import com.heartline.phone.ui.history.details
 
 /**
  * Robolectric has no native PdfDocument, so this checks the report content and paints the page
@@ -37,6 +39,44 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReportExportTest {
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+    @Test
+    fun editorDraftOnlyChangesExportWhenApplied() {
+        val period = com.heartline.phone.ui.history.Period(java.time.LocalDate.of(2026, 9, 24), 7, java.time.ZoneOffset.UTC)
+        val snapshot = com.heartline.phone.ui.history.ExportSnapshot(period,
+            listOf(TimelineEntry(com.heartline.shared.model.Metric.HEART_RATE, 0L)), false)
+        val editor = com.heartline.phone.ui.history.ReportEditor(snapshot, null)
+        editor.beginEditing()
+        requireNotNull(editor.draft).waves = false
+        assertTrue(editor.waves)
+        editor.beginEditing()
+        val second = requireNotNull(editor.draft)
+        assertTrue(second.waves)
+        second.symptoms = false
+        editor.applyFrom(second)
+        assertTrue(!editor.symptoms)
+    }
+
+    @Test
+    fun pressureSafetyOverridesCategory() {
+        val low = com.heartline.shared.model.RecordSummary.BloodPressure(85, 53, 68, 7)
+        assertTrue(low.badge(context.resources)!!.contains("Low"))
+        assertTrue("Normal" !in low.details(context.resources, false))
+    }
+
+    @Test
+    fun phoneFindingsRespectSignalQuality() {
+        val record = SampleData.fastEcg
+        val builder = EcgReportBuilder(context)
+        fun text(result: com.heartline.shared.model.EcgResult?, score: Double?) = builder.data(
+            record.copy(metrics = requireNotNull(record.metrics).copy(secondOpinion = result, secondOpinionAfProbability = score)),
+        ).explanation
+        assertTrue("No phone assessment" in text(null, null))
+        assertTrue("model score" !in text(com.heartline.shared.model.EcgResult.POOR_RECORDING, 0.0))
+        assertTrue("model score" !in text(record.result, Double.NaN))
+        assertTrue("same classification" in text(record.result, .1))
+        assertTrue("model score" in text(com.heartline.shared.model.EcgResult.SINUS_RHYTHM, .1))
+    }
 
     @Test
     fun reportDataIsLocalisedAndComplete() {

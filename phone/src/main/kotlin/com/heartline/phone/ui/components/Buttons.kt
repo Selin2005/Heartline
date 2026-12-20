@@ -3,11 +3,12 @@
 
 package com.heartline.phone.ui.components
 
+import com.heartline.phone.ui.theme.*
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.ui.res.stringResource
 import com.heartline.phone.R
 import androidx.compose.foundation.layout.Row
@@ -27,18 +28,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import com.heartline.phone.ui.theme.Dimens
+import com.heartline.phone.ui.theme.pressScale
 import com.heartline.phone.ui.theme.ink
 import com.heartline.phone.ui.theme.HeartlineTheme
 
 @Composable
 fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = HeartlineTheme.colors.primary, enabled: Boolean = true) {
+    val source = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Button(
+        interactionSource = source,
         enabled = enabled,
         onClick = onClick,
         shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = color.ink()),
         // At least the usual height; taller rather than cut when a large font wraps the text.
-        modifier = modifier.fillMaxWidth().heightIn(min = Dimens.buttonHeight),
+        modifier = modifier.fillMaxWidth().heightIn(min = Dimens.buttonHeight).pressScale(source),
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
@@ -46,14 +50,16 @@ fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 
 @Composable
 fun TonalPillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = HeartlineTheme.colors.primary, enabled: Boolean = true) {
+    val source = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Button(
+        interactionSource = source,
         enabled = enabled,
         onClick = onClick,
         shape = RoundedCornerShape(50),
         border = BorderStroke(1.dp, color.copy(alpha = 0.30f)),
         colors = ButtonDefaults.buttonColors(containerColor = HeartlineTheme.colors.surfaceVariant, contentColor = color),
         // At least the usual height; taller rather than cut when a large font wraps the text.
-        modifier = modifier.fillMaxWidth().heightIn(min = Dimens.buttonHeight),
+        modifier = modifier.fillMaxWidth().heightIn(min = Dimens.buttonHeight).pressScale(source),
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
@@ -92,7 +98,7 @@ fun OutlinedPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
 /** Top-bar share action. */
 @Composable
 fun ShareAction(onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
+    FloatingIconButton(onClick = onClick) {
         Icon(
             Icons.Rounded.Share,
             contentDescription = stringResource(R.string.share_title),

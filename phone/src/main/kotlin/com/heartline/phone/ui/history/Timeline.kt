@@ -4,7 +4,7 @@
 package com.heartline.phone.ui.history
 
 import android.content.res.Resources
-import com.heartline.phone.report.explain
+import com.heartline.phone.report.analysis
 import com.heartline.shared.model.interpretEcg
 import com.heartline.phone.R
 import com.heartline.phone.data.AlertEntity
@@ -323,7 +323,7 @@ internal fun RecordSummary.displayValue(res: Resources, fahrenheit: Boolean): St
 
 internal fun RecordSummary.badge(res: Resources): String? = when {
     this is RecordSummary.BodyComposition && com.heartline.shared.body.BodyCompositionCheck.unreliable(this) -> res.getString(R.string.timeline_uncertain)
-    this is RecordSummary.BloodPressure && safety != BpSafety.NONE -> res.getString(R.string.timeline_cuff)
+    this is RecordSummary.BloodPressure && safety != BpSafety.NONE -> res.getString(if (safety == BpSafety.LOW) R.string.result_low else R.string.result_high)
     uncertain() -> res.getString(R.string.timeline_uncertain)
     this is RecordSummary.BloodPressure && confirmed -> res.getString(R.string.bp_confirmed)
     else -> null
@@ -337,7 +337,7 @@ internal fun RecordSummary.details(
     fun line(id: Int, vararg args: Any) = add(res.getString(id, *args))
     when (val s = this@details) {
         is RecordSummary.Ecg -> {
-            add(interpretEcg(s.result, s.metrics, s.bpm()).explain(res))
+            add(interpretEcg(s.result, s.metrics, s.bpm()).analysis(res, s.metrics).joinToString(". "))
             s.metrics?.let { line(R.string.timeline_quality, it.usablePercent) }
             if (s.symptoms.isNotEmpty()) add(s.symptoms.joinToString { res.getString(it.label) })
         }
@@ -349,7 +349,7 @@ internal fun RecordSummary.details(
             }
             if (s.confirmed) line(R.string.bp_confirmed)
             if (s.beyondCalibration) line(R.string.bp_beyond_calibration)
-            if (s.wide()) line(R.string.bp_wide_range) else line(BpCategory.of(s.systolic, s.diastolic).label)
+            if (s.wide()) line(R.string.bp_wide_range) else if (s.safety == BpSafety.NONE && !s.beyondCalibration) line(BpCategory.of(s.systolic, s.diastolic).label)
             line(if (s.uncertainty == null) R.string.timeline_bp_missing else R.string.timeline_bp_estimate)
             s.pulse?.let { line(R.string.measure_bp_pulse, it) }
             if (s.watchSystolic != null && s.watchDiastolic != null) {

@@ -69,7 +69,10 @@ internal data class ExportSnapshot(
             val events = group.count { it.record == null && it.automatic.isEmpty() && it.attempts.isEmpty() }
             val checks = group.sumOf { it.attempts.size }
             appendLine("Manual · ${manual.size}    Automatic · $automatic    Events · $events    Checks · $checks")
-            manual.firstOrNull()?.let { appendLine(context.getString(R.string.timeline_latest, it.summary.displayValue(context.resources, fahrenheit), displayInstant(it.entity.startedAtMs, period.zone))) }
+            manual.maxByOrNull { it.entity.startedAtMs }?.let {
+                appendLine(context.getString(R.string.timeline_latest, it.summary.displayValue(context.resources, fahrenheit), displayInstant(it.entity.startedAtMs, period.zone)))
+                it.summary.badge(context.resources)?.let { badge -> appendLine(badge) }
+            }
             val values = group.flatMap { it.automatic }.mapNotNull { it.value?.toDouble()?.takeUnless { v -> it.lowConfidence || !v.isFinite() } }
             if (values.isNotEmpty()) {
                 fun format(value: Double) = when (metric) {
@@ -208,6 +211,20 @@ class ReportEditor internal constructor(internal val source: ExportSnapshot, sel
     internal var charts by mutableStateOf(false)
     internal var comparison by mutableStateOf(false)
     internal var postural by mutableStateOf(true)
+    // Retain a separate draft across rotation while the editor is open.
+    internal var draft: ReportEditor? by mutableStateOf(null)
+    internal fun applyFrom(other: ReportEditor) {
+        excluded = other.excluded
+        detail = other.detail
+        waves = other.waves
+        symptoms = other.symptoms
+        charts = other.charts
+        comparison = other.comparison
+        postural = other.postural
+    }
+    internal fun beginEditing() {
+        draft = ReportEditor(source, null).also { it.applyFrom(this) }
+    }
     internal val count get() = source.rows.size - excluded.size
     // Estimate before reading any ECG wave files. Line wrapping and continuation pages can change the total.
     internal fun estimatedPages(): Int {
@@ -259,7 +276,6 @@ internal fun ReportEditor.ExportOptions(close: () -> Unit) {
     }
     var expanded by remember { mutableStateOf<Metric?>(null) }
     Column(Modifier.fillMaxWidth().padding(20.dp)) {
-        Text("Report contents", style = MaterialTheme.typography.titleLarge)
         LazyColumn(Modifier.weight(1f)) {
             item {
                 Text(snapshot.period.label())

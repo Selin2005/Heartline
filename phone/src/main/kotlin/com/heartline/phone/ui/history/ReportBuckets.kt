@@ -43,14 +43,14 @@ internal data class Rises(val events: List<OrthostaticEvent>, val tags: Map<Long
     }
 }
 
-internal data class Point(val at: Long, val value: Double?, val second: Int? = null, val hrv: Double? = null, val low: Int? = null, val high: Int? = null)
+internal data class Point(val at: Long, val value: Double?, val second: Int? = null, val hrv: Double? = null, val low: Int? = null, val high: Int? = null, val safety: com.heartline.shared.bp.BpSafety? = null)
 
 internal fun List<TimelineEntry>.points() = flatMap { row ->
     val s = row.record?.summary
     if (s == null) row.automatic.map {
         Point(it.at, it.value?.toDouble()?.takeUnless { v -> it.lowConfidence || !v.isFinite() }, hrv = it.hrv, low = it.range?.first, high = it.range?.last)
     } else listOf(when (s) {
-        is RecordSummary.BloodPressure -> Point(row.at, s.systolic.toDouble().takeUnless { s.wide() || s.beyondCalibration }, s.diastolic)
+        is RecordSummary.BloodPressure -> Point(row.at, s.systolic.toDouble().takeUnless { s.wide() || s.beyondCalibration }, s.diastolic, safety = s.safety)
         is RecordSummary.Spo2 -> Point(row.at, s.percent.toDouble().takeUnless { s.lowConfidence })
         is RecordSummary.HeartRate -> Point(row.at, s.bpm.toDouble(), low = s.minBpm, high = s.maxBpm)
         is RecordSummary.Stress -> Point(row.at, s.score.toDouble(), hrv = s.rmssdMs)
@@ -105,6 +105,12 @@ internal fun ExportSnapshot.compact(context: Context, group: List<TimelineEntry>
         appendLine(context.getString(if (manual) R.string.timeline_manual else R.string.timeline_auto))
         for ((key, points) in buckets(rows.points(), hourly)) {
             appendLine(key+" · "+stats(points, metric, fahrenheit))
+            if (metric == Metric.BLOOD_PRESSURE) {
+                val low = points.count { it.safety == com.heartline.shared.bp.BpSafety.LOW }
+                val high = points.count { it.safety == com.heartline.shared.bp.BpSafety.VERY_HIGH }
+                if (low > 0) appendLine(context.getString(R.string.result_low) + " × " + low)
+                if (high > 0) appendLine(context.getString(R.string.result_high) + " × " + high)
+            }
             if (!manual && metric == Metric.STRESS) {
                 val high = points.mapNotNull { it.value }.count { StressIndex.level(it.toInt()) == StressLevel.HIGH }
                 if (high > 0) appendLine("High stress · "+high+" samples")

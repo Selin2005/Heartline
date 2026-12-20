@@ -18,7 +18,9 @@ Settings, updates, what's new, diagnostics, sharing, help and about.
 | **The download didn't finish: try again** | <img src="update_failed_light.png" width="240" alt=""> | <img src="update_failed_dark.png" width="240" alt=""> |
 | **Up to date** | <img src="update_up_to_date_light.png" width="240" alt=""> | <img src="update_up_to_date_dark.png" width="240" alt=""> |
 | **What's new after an update** | <img src="whats_new_light.png" width="240" alt=""> | <img src="whats_new_dark.png" width="240" alt=""> |
-| **Choose an assistant for the PDF** | <img src="assistant_picker_light.png" width="240" alt=""> | <img src="assistant_picker_dark.png" width="240" alt=""> |
+| **Blood pressure guidance and PDF destinations** | <img src="assistant_picker_light.png" width="240" alt=""> | <img src="assistant_picker_dark.png" width="240" alt=""> |
+| **Expanded report cover** | <img src="share_expanded_light.png" width="240" alt=""> | <img src="share_expanded_dark.png" width="240" alt=""> |
+| **Review, save or send a report** | <img src="share_preview_light.png" width="240" alt=""> | <img src="share_preview_dark.png" width="240" alt=""> |
 | **Create a result file** | <img src="share_sheet_light.png" width="240" alt=""> | <img src="share_sheet_dark.png" width="240" alt=""> |
 | **Create a result on a narrow screen** | <img src="share_sheet_compact_light.png" width="240" alt=""> | <img src="share_sheet_compact_dark.png" width="240" alt=""> |
 | **Create a PDF report** | <img src="share_sheet_no_ai_light.png" width="240" alt=""> | <img src="share_sheet_no_ai_dark.png" width="240" alt=""> |

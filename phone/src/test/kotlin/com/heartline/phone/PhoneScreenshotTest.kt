@@ -137,7 +137,7 @@ class PhoneScreenshotTest(private val theme: String) {
     }
 
     @Test fun ecgDetailRecordingDetails() = shot("ecg_detail_recording") {
-        EcgDetailScreen(SampleData.fastEcg, onRepeat = {}, onBack = {}, detailsOpen = true, listState = rememberLazyListState(initialFirstVisibleItemIndex = 5))
+        EcgDetailScreen(SampleData.fastEcg, onRepeat = {}, onBack = {}, listState = rememberLazyListState(initialFirstVisibleItemIndex = 5))
     }
 
     @Test fun homeWatchVersion() = shot("home_watch_version") {
@@ -500,11 +500,10 @@ class PhoneScreenshotTest(private val theme: String) {
     }
 
     @Test fun shareSheet() = shot("share_sheet") {
-        Box(Modifier.background(HeartlineTheme.colors.surface).padding(top = 24.dp)) {
+        Box(Modifier.background(HeartlineTheme.colors.background).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .32f)).padding(top = 24.dp)) {
             com.heartline.phone.ui.share.ShareSheetContent(
                 title = "ECG",
                 subtitle = "Sep 24, 2026 · 9:41 AM · Inconclusive",
-                accent = HeartlineTheme.colors.ecg,
                 defaultName = "Heartline_ECG_2026-09-24_09-41",
                 person = "Sara Karimi",
                 personalName = "Heartline_ECG_Sara-Karimi_2026-09-24_09-41",
@@ -524,7 +523,6 @@ class PhoneScreenshotTest(private val theme: String) {
                 title = "Blood oxygen",
                 subtitle = "Sep 24, 2026 · 9:41 AM · 97%",
                 defaultName = "Heartline_SPO2_2026-09-24_09-41",
-                accent = HeartlineTheme.colors.spo2,
                 formats = listOf(
                     com.heartline.phone.ui.share.FormatOption("PDF", "pdf"),
                     com.heartline.phone.ui.share.FormatOption("Image", "png"),
@@ -534,17 +532,36 @@ class PhoneScreenshotTest(private val theme: String) {
         }
     }
 
-    @Test fun assistantPicker() = shot("assistant_picker") {
-        Box(Modifier.fillMaxSize().background(HeartlineTheme.colors.surface)) {
-            com.heartline.phone.ui.share.SharePreview(
-                com.heartline.phone.ui.share.PreparedReport(java.io.File("Heartline_ECG.pdf"), "application/pdf", "", "Explain this recording"),
-                targets = listOf(
+    private val targets = listOf(
                     com.heartline.phone.share.AiTarget("com.openai.chatgpt", "ChatGPT", null, true),
                     com.heartline.phone.share.AiTarget("com.anthropic.claude", "Claude", null, true),
                     com.heartline.phone.share.AiTarget("com.google.android.apps.bard", "Gemini", null, true),
-                ),
-                onEdit = {}, onSave = {}, onShare = {}, onAi = {}, direct = true,
-            )
+                )
+
+    @Test fun assistantPicker() = shot("assistant_picker") {
+        val bp = com.heartline.shared.model.RecordSummary.BloodPressure(85, 53, 68, 7)
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(HeartlineTheme.colors.background).padding(20.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
+            com.heartline.phone.ui.history.RecordOverview(bp, false, listOf("Estimated blood pressure", "Pulse 68 bpm"))
+            androidx.compose.runtime.CompositionLocalProvider(com.heartline.phone.ui.share.LocalAssistants provides targets) {
+                com.heartline.phone.ui.history.Guidance(bp, onAsk = {})
+            }
+        }
+    }
+
+    @Test fun sharePreview() = shot("share_preview") {
+        val data = com.heartline.phone.report.EcgReportBuilder(paparazzi.context).data(SampleData.ecgRecords[1])
+        val bitmap = android.graphics.Bitmap.createBitmap(1190, 1684, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        canvas.scale(2f, 2f)
+        com.heartline.phone.report.EcgReportPainter().draw(canvas, data)
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(HeartlineTheme.colors.background)) {
+            com.heartline.phone.ui.share.PreviewHeader("Health report", "Sep 18 – Sep 24, 2026", false, {}, {})
+            Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                com.heartline.phone.ui.share.Paper(bitmap, "ECG", false, {}, {})
+            }
+            com.heartline.phone.ui.share.PreviewTools(9, 14, targets, true, {}, {}, {}, {}, false)
         }
     }
 
@@ -560,8 +577,16 @@ class PhoneScreenshotTest(private val theme: String) {
             rises = com.heartline.phone.ui.history.Rises(events, emptyMap(), 0))
     }
 
+    @Test fun expandedCover() = shot("share_expanded") {
+        com.heartline.phone.ui.share.ShareSheetContent(
+            title = "Health report", subtitle = "Sep 18 – Sep 24, 2026",
+            defaultName = "Heartline_Report", initiallyExpanded = true,
+            formats = listOf(com.heartline.phone.ui.share.FormatOption("PDF", "pdf")), onReview = {},
+        )
+    }
+
     @Test fun shareSheetNoAi() = shot("share_sheet_no_ai") {
-        Box(Modifier.background(HeartlineTheme.colors.surface).padding(top = 24.dp)) {
+        Box(Modifier.background(HeartlineTheme.colors.background).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .32f)).padding(top = 24.dp)) {
             com.heartline.phone.ui.share.ShareSheetContent(
                 editor = com.heartline.phone.ui.history.ReportEditor(
                     com.heartline.phone.ui.history.ExportSnapshot(

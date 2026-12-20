@@ -48,8 +48,8 @@ object WidgetMetrics {
                     bp?.let { "${it.systolic}/${it.diastolic}" },
                     context.getString(R.string.unit_mmhg),
                     bp?.let { "${it.systolic}/${it.diastolic}" },
-                    bp?.let { context.getString(it.category.label) } ?: calibrationText(context, s.calibration),
-                    bp?.category?.severity(),
+                    bp?.let { context.getString(it.statusLabel) } ?: calibrationText(context, s.calibration),
+                    bp?.statusSeverity,
                     bp?.at,
                 )
             }
@@ -139,4 +139,16 @@ object BpBar {
         BpCategory.HIGH_STAGE_1 -> 0.55f + 0.2f * ((systolic - 130).coerceIn(0, 10) / 10f)
         BpCategory.HIGH_STAGE_2, BpCategory.CRISIS -> 0.75f + 0.25f * ((systolic - 140).coerceIn(0, 40) / 40f)
     }.coerceIn(0.03f, 0.97f)
+}
+
+internal val WidgetSnapshot.Bp.statusLabel get() = when (safety) {
+    com.heartline.shared.bp.BpSafety.LOW -> R.string.result_low
+    com.heartline.shared.bp.BpSafety.VERY_HIGH -> R.string.result_high
+    com.heartline.shared.bp.BpSafety.NONE -> if (uncertain) R.string.timeline_cuff else category.label
+}
+
+internal val WidgetSnapshot.Bp.statusSeverity get() = when {
+    showCategory -> category.severity()
+    safety != com.heartline.shared.bp.BpSafety.NONE -> Severity.ALERT
+    else -> Severity.WARN
 }

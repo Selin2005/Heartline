@@ -6,7 +6,7 @@ package com.heartline.phone.report
 import android.content.Context
 import com.heartline.phone.R
 import com.heartline.phone.report.interpretation
-import com.heartline.phone.report.explain
+import com.heartline.phone.report.analysis
 import com.heartline.phone.ui.components.label
 import com.heartline.phone.ui.model.EcgRecordUi
 import com.heartline.shared.design.Palette
@@ -34,13 +34,13 @@ class EcgReportBuilder(private val context: Context, private val exporter: EcgPd
                 context.getString(R.string.ecg_duration) to "${record.durationSec} ${context.getString(R.string.unit_seconds)}",
                 context.getString(R.string.ecg_symptoms) to symptoms,
             ),
-            explanation = record.interpretation.explain(context.resources),
+            explanation = record.interpretation.analysis(context.resources, record.metrics).joinToString(". "),
             disclaimer = context.getString(R.string.not_a_diagnosis),
             footer = context.getString(R.string.report_footer, record.sampleRateHz),
             samples = record.samples?.takeIf { record.sampleRateHz > 0 } ?: FloatArray(0),
             waveNote = record.waveNote?.let { context.getString(it) },
             sampleRateHz = record.sampleRateHz,
-            recordingDetails = record.detailMetrics?.let { EcgDetailRows.rows(context.resources, it) }.orEmpty(),
+            recordingDetails = record.detailMetrics?.let { EcgDetailRows.rows(context.resources, it.copy(secondOpinion = null)) }.orEmpty(),
             noisySeconds = record.metrics?.noisySeconds.orEmpty(),
         )
     }

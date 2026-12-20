@@ -3,6 +3,8 @@
 
 package com.heartline.phone.ui.components
 
+import com.heartline.phone.ui.theme.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,7 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -135,7 +136,7 @@ fun ReachabilityScaffold(
                 .padding(horizontal = 4.dp),
         ) {
             if (onBack != null) {
-                IconButton(onClick = onBack) {
+                FloatingIconButton(onClick = onBack) {
                     Icon(
                         Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = stringResource(R.string.action_back),
@@ -155,7 +156,7 @@ fun ReachabilityScaffold(
             )
             actions()
             LocalOpenAppHome.current?.let { openHome ->
-                IconButton(onClick = openHome) {
+                FloatingIconButton(onClick = openHome) {
                     Icon(Icons.Rounded.Home, contentDescription = stringResource(R.string.action_open_home), tint = colors.onBackground)
                 }
             }

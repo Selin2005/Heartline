@@ -33,7 +33,6 @@ import androidx.glance.text.TextStyle
 import com.heartline.phone.R
 import com.heartline.phone.link.PhoneRoutes
 import com.heartline.phone.link.WatchRoutes
-import com.heartline.phone.ui.bp.label
 import com.heartline.phone.ui.components.label
 import com.heartline.shared.model.Metric
 
@@ -100,7 +99,7 @@ private fun MetricVisual(model: WidgetModel, metric: Metric, widthDp: Float, hei
             context.getString(R.string.widget_hr_recent),
         )
         metric == Metric.ECG && s.ecgRecent.isNotEmpty() -> Box(modifier, contentAlignment = Alignment.CenterStart) { ResultDots(s.ecgRecent, colors) }
-        metric == Metric.BLOOD_PRESSURE && s.bp != null -> Chart(
+        metric == Metric.BLOOD_PRESSURE && s.bp != null && s.bp.showCategory -> Chart(
             WidgetCharts.bandBar(BpBar.bands, BpBar.position(s.bp.systolic, s.bp.diastolic), context.px(widthDp), context.px(heightDp.coerceAtMost(18f)), context.density),
             metric,
             colors,
@@ -376,7 +375,7 @@ class BpWidget : HeartlineWidget() {
                 Spacer(GlanceModifier.defaultWeight())
                 if (bp != null) {
                     ValueText("${bp.systolic}/${bp.diastolic}", context.getString(R.string.unit_mmhg), colors, size = 26.sp)
-                    StatusLine(context.getString(bp.category.label), bp.category.severity(), colors)
+                    StatusLine(context.getString(bp.statusLabel), bp.statusSeverity, colors)
                     Spacer(GlanceModifier.height(4.dp))
                     MetricVisual(model, Metric.BLOOD_PRESSURE, (LocalSize.current.width.value - 28f).coerceAtLeast(60f), 14f)
                 } else {

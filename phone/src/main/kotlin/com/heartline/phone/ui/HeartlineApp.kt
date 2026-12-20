@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
@@ -176,13 +177,13 @@ object Routes {
     fun postural(start: Long) = "${PhoneNotifier.POSTURAL_ROUTE}/$start"
 }
 
-private data class Tab(val route: String, val label: Int, val icon: ImageVector)
+private data class Tab(val route: String, val label: Int, val icon: ImageVector, val outline: ImageVector)
 
 private val tabs = listOf(
-    Tab(Routes.HOME, R.string.tab_home, Icons.Rounded.Home),
-    Tab(Routes.HISTORY, R.string.tab_history, Icons.Rounded.History),
-    Tab(Routes.REPORTS, R.string.tab_reports, Icons.Rounded.Insights),
-    Tab(Routes.SETTINGS, R.string.tab_settings, Icons.Rounded.Settings),
+    Tab(Routes.HOME, R.string.tab_home, Icons.Rounded.Home, Icons.Outlined.Home),
+    Tab(Routes.HISTORY, R.string.tab_history, Icons.Rounded.History, Icons.Outlined.History),
+    Tab(Routes.REPORTS, R.string.tab_reports, Icons.Rounded.Insights, Icons.Outlined.Insights),
+    Tab(Routes.SETTINGS, R.string.tab_settings, Icons.Rounded.Settings, Icons.Outlined.Settings),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -228,7 +229,15 @@ fun HeartlineApp(
         }
     }
     val openOnWatch: (String) -> Unit = { opener.open(it) }
-    val share = rememberShareSheet()
+    val shareVm: com.heartline.phone.ui.share.ShareViewModel = koinViewModel()
+    val sharing by shareVm.sharing.collectAsStateWithLifecycle()
+    var assistants by remember { mutableStateOf(emptyList<com.heartline.phone.share.AiTarget>()) }
+    LifecycleResumeEffect(sharing.attachPdf) {
+        assistants = if (sharing.attachPdf) com.heartline.phone.share.AiShare.available(context).filter { it.acceptsPdf } else emptyList()
+        onPauseOrDispose {}
+    }
+    val share = rememberShareSheet(shareVm, assistants)
+
     val reports: EcgReportBuilder = koinInject()
     val posturalReports: com.heartline.phone.report.PosturalReportBuilder = koinInject()
     val backStack by navController.currentBackStackEntryAsState()
@@ -249,11 +258,11 @@ fun HeartlineApp(
         if (metric == null) navController.navigateTab(Routes.REPORTS) else navController.navigate("report/${metric.name}")
     }
     fun fromHistory() = navController.previousBackStackEntry?.destination?.route in listOf(Routes.HISTORY, Routes.HISTORY_FOR)
-    fun shareEcg(current: com.heartline.phone.ui.model.EcgRecordUi, ask: Boolean = false) {
+    fun shareEcg(current: com.heartline.phone.ui.model.EcgRecordUi, ask: com.heartline.phone.share.AiTarget? = null) {
         share(
             ShareRequest(
                 kind = "ECG",
-                askDirectly = ask,
+                destination = ask,
                 title = context.getString(R.string.metric_ecg),
                 subtitle = "${current.reportTime} · ${context.getString(current.result.label)}",
                 formats = listOf(
@@ -311,7 +320,10 @@ fun HeartlineApp(
         // screen's imePadding doesn't add the navigation and bottom bars on top of the keyboard.
         val bottom = PaddingValues(bottom = padding.calculateBottomPadding())
         Box(Modifier.fillMaxSize().padding(bottom).consumeWindowInsets(bottom)) {
-            CompositionLocalProvider(com.heartline.phone.ui.history.LocalGuidanceSettings provides settings, LocalOpenAppHome provides if (standalone) openHome else null) {
+            CompositionLocalProvider(
+                com.heartline.phone.ui.share.LocalAssistants provides assistants,
+                com.heartline.phone.ui.share.LocalSending provides shareVm.request?.destination?.packageName,
+                com.heartline.phone.ui.history.LocalGuidanceSettings provides settings, LocalOpenAppHome provides if (standalone) openHome else null) {
             NavHost(navController, startDestination = Routes.HOME) {
                 composable(Routes.HOME) {
                     val vm: HomeViewModel = koinViewModel()
@@ -593,7 +605,7 @@ fun HeartlineApp(
                         metric,
                         com.heartline.phone.ui.measure.MeasureActions(
                             onShare = result?.let { { share(it) } },
-                            onAsk = result?.let { { share(it.copy(askDirectly = true)) } },
+                            onAsk = result?.let { req -> { target -> share(req.copy(destination = target)) } },
                             onCancel = manager::cancel,
                             onRetry = { manager.start(metric) },
                             onDone = {
@@ -757,7 +769,7 @@ fun HeartlineApp(
                             current,
                             onBack = goBack,
                             onShare = { shareEcg(current) },
-                            onAsk = { shareEcg(current, true) },
+                            onAsk = { shareEcg(current, it) },
                             onHistory = if (fromHistory()) null else { { historyFor(Metric.ECG) } },
                             onRepeat = { measure(Metric.ECG) },
                             onDelete = { confirmDelete = true },
@@ -817,7 +829,7 @@ fun OneUiBottomBar(selectedRoute: String, onSelect: (String) -> Unit) {
             NavigationBarItem(
                 selected = selected,
                 onClick = { onSelect(tab.route) },
-                icon = { Icon(tab.icon, contentDescription = null) },
+                icon = { Icon(if (selected) tab.icon else tab.outline, contentDescription = null) },
                 label = { Text(stringResource(tab.label), style = MaterialTheme.typography.labelMedium) },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = colors.primary,

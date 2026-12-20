@@ -3,8 +3,6 @@
 
 package com.heartline.phone.ui.history
 
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.heartline.phone.R
 import com.heartline.phone.data.BpDao
@@ -232,6 +229,23 @@ fun RecordRoute(
     val summary = reading.summary
     val lines = listOfNotNull(summary.displayValue(context.resources, f), summary.badge(context.resources)) +
         summary.details(context.resources, f, checks.firstOrNull { it.readingId == id })
+    val at = reading.entity.startedAtMs
+    val history by remember(id, at) { records.observeRange(at - 7L * 86_400_000, at + 1) }.collectAsStateWithLifecycle(emptyList())
+    val trend = remember(history, metric, f) {
+        history.filter { it.entity.kind == reading.entity.kind }.map { TimelineEntry(metric, it.entity.startedAtMs, it) }
+            .points().sortedBy { it.at }.map { point ->
+                val unit = when (summary) {
+                    is com.heartline.shared.model.RecordSummary.BloodPressure -> "mmHg"
+                    is com.heartline.shared.model.RecordSummary.HeartRate -> "bpm"
+                    is com.heartline.shared.model.RecordSummary.Stress -> "/100"
+                    is com.heartline.shared.model.RecordSummary.SkinTemperature -> if (f) "°F" else "°C"
+                    else -> "%"
+                }
+                val value = point.value?.takeIf { it.isFinite() }?.toFloat()
+                com.heartline.shared.model.TrendPoint(point.at, if (unit == "°F") value?.let { it * 1.8f + 32f } else value,
+                    unit, lower = point.second?.takeIf { value != null }?.toFloat())
+            }
+    }
     val result = summaryRequest(context, metric.name, title, (listOf(time) + lines + context.getString(R.string.not_a_diagnosis)).joinToString("\n"))
     ReachabilityScaffold(title = title, subtitle = time, onBack = onBack, actions = {
         com.heartline.phone.ui.components.ResultActions(
@@ -241,13 +255,16 @@ fun RecordRoute(
         )
     }) {
         item {
+            RecordOverview(summary, f, lines.drop(1), Modifier.gutter())
+        }
+        item { Guidance(summary, Modifier.gutter(), onAsk = { share(result.copy(destination = it)) }) }
+        if (metric != Metric.ECG && trend.count { it.value != null } >= 3 && trend.lastOrNull()?.value != null) item {
             RoundedCard(Modifier.gutter()) {
-                CardTitle(lines.first())
-                Spacer(Modifier.height(8.dp))
-                lines.drop(1).forEach { Caption(it) }
+                CardTitle(stringResource(R.string.result_trend))
+                com.heartline.phone.ui.components.ValueTrend(trend, com.heartline.phone.ui.theme.HeartlineTheme.colors.onBackground,
+                    decimals = if (metric == Metric.SKIN_TEMPERATURE || metric == Metric.BODY_COMPOSITION) 1 else 0)
             }
         }
-        item { Guidance(summary, Modifier.gutter(), onAsk = { share(result.copy(askDirectly = true)) }) }
         onRepeat?.let { repeat -> item { TonalPillButton(stringResource(R.string.measure_again), { repeat(metric) }, Modifier.gutter()) } }
     }
     if (deleting && onDelete != null) AlertDialog(

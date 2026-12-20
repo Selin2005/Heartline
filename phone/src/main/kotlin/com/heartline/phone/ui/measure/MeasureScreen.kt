@@ -63,7 +63,7 @@ import java.util.Locale
 /** What the screen can ask for besides cancel and retry. */
 data class MeasureActions(
     val onShare: (() -> Unit)? = null,
-    val onAsk: (() -> Unit)? = null,
+    val onAsk: ((com.heartline.phone.share.AiTarget) -> Unit)? = null,
     val onCancel: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onDone: () -> Unit = {},
@@ -178,9 +178,6 @@ fun MeasureScreen(
                         Text(bp.uncertainty?.let { stringResource(R.string.dash_preview_bp, it) } ?: stringResource(R.string.dash_estimate), color = colors.onBackground)
                         if (bp.beyondCalibration) Text(stringResource(R.string.bp_tag_beyond), color = colors.statusWarn)
                         if (bp.confirmed) Text(stringResource(R.string.bp_tag_confirmed), color = colors.onBackground)
-                        if (bp.safety != com.heartline.shared.bp.BpSafety.NONE) {
-                            Text(stringResource(if (bp.safety == com.heartline.shared.bp.BpSafety.LOW) R.string.bp_safety_low else R.string.bp_safety_high), color = colors.statusAlert)
-                        }
                         if (bp.watchSystolic != null && bp.watchDiastolic != null) Text(stringResource(R.string.dash_synced_bp, bp.watchSystolic!!, bp.watchDiastolic!!), color = colors.onBackground)
                     }
 
@@ -189,7 +186,7 @@ fun MeasureScreen(
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(16.dp))
-                    ui?.summary?.let { com.heartline.phone.ui.history.Guidance(it, onRetry = actions.onRetry, onAsk = actions.onAsk) }
+                    ui?.summary?.let { com.heartline.phone.ui.history.Guidance(it, onAsk = actions.onAsk) }
                     // Stacked, full width: side by side, a large font cut "Measure again" in two.
                     PillButton(stringResource(R.string.action_done), onClick = actions.onDone, color = accent)
                     Spacer(Modifier.height(10.dp))
