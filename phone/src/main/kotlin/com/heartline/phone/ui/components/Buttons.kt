@@ -20,7 +20,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +50,7 @@ fun TonalPillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
         enabled = enabled,
         onClick = onClick,
         shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.30f)),
         colors = ButtonDefaults.buttonColors(containerColor = HeartlineTheme.colors.surfaceVariant, contentColor = color),
         // At least the usual height; taller rather than cut when a large font wraps the text.
         modifier = modifier.fillMaxWidth().heightIn(min = Dimens.buttonHeight),
@@ -61,7 +61,12 @@ fun TonalPillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
 
 @Composable
 fun LinkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = HeartlineTheme.colors.primary) {
-    TextButton(onClick = onClick, modifier = modifier) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.35f)),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+    ) {
         Text(text, style = MaterialTheme.typography.labelLarge, color = color)
     }
 }

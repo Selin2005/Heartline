@@ -230,6 +230,7 @@ fun SettingsScreen(
         when (page) {
             SettingsPage.MAIN -> item {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    com.heartline.phone.ui.theme.AppearanceCard()
                     SettingsMenu(watchConnected, updatesSubtitle ?: buildLabel(versionName), onProfile) { page = it }
                 }
             }
@@ -899,9 +900,10 @@ internal fun OneUiSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)?, enabl
         onCheckedChange = onChange,
         enabled = enabled,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White,
-            checkedTrackColor = colors.primary,
-            checkedBorderColor = colors.primary,
+            checkedThumbColor = colors.background,
+            checkedTrackColor = colors.statusNormal,
+            checkedBorderColor = colors.statusNormal,
+            uncheckedBorderColor = colors.onSurfaceVariant,
             uncheckedThumbColor = colors.onSurfaceVariant,
             uncheckedTrackColor = colors.surfaceVariant,
         ),

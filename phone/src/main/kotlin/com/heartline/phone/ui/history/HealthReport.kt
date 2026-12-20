@@ -90,10 +90,12 @@ internal fun ReportInputs.buildReport(
                     val readings = measurements.filterIsInstance<RecordSummary.BloodPressure>()
                     val older = prior.filterIsInstance<RecordSummary.BloodPressure>()
                     if (readings.isNotEmpty()) {
-                        val sys = readings.map { it.systolic }.average().roundToInt()
-                        val dia = readings.map { it.diastolic }.average().roundToInt()
-                        line(R.string.timeline_average_bp, sys, dia)
-                        older.map { it.systolic }.mean()?.let { line(R.string.timeline_bp_change, sys - it) }
+                        val reliable = readings.filterNot { it.wide() || it.beyondCalibration }
+                        reliable.map { it.systolic }.mean()?.let { sys ->
+                            val dia = reliable.map { it.diastolic }.average().roundToInt()
+                            line(R.string.timeline_average_bp, sys, dia)
+                            older.filterNot { it.wide() || it.beyondCalibration }.map { it.systolic }.mean()?.let { line(R.string.timeline_bp_change, sys - it) }
+                        }
                         line(R.string.timeline_bp_quality, readings.count { it.wide() || it.beyondCalibration }, matching.count { it.id in validations })
                         line(if (calibrationValid == true) R.string.timeline_calibrated else R.string.timeline_not_calibrated)
                     }
@@ -104,7 +106,8 @@ internal fun ReportInputs.buildReport(
                     }
                     val minutes = current.minutes
                     if (minutes.isNotEmpty()) {
-                        line(R.string.timeline_heart, minutes.size, minutes.minOf { it.minBpm }, minutes.maxOf { it.maxBpm })
+                        if (minutes.size == 1) line(R.string.report_minute, minutes.first().minBpm, minutes.first().maxBpm)
+                        else line(R.string.timeline_heart, minutes.size, minutes.minOf { it.minBpm }, minutes.maxOf { it.maxBpm })
                         HeartSummaries.resting(minutes)?.let { line(R.string.timeline_resting, it) }
                         HeartSummaries.hrv(minutes)?.let { line(R.string.timeline_hrv, it) }
                         HeartSummaries.sleep(minutes)?.let { line(R.string.timeline_sleep, it.first, it.second) }
@@ -114,12 +117,12 @@ internal fun ReportInputs.buildReport(
                 }
                 Metric.SPO2 -> {
                     val manual = measurements.filterIsInstance<RecordSummary.Spo2>()
-                    manual.map { it.percent }.mean()?.let { line(R.string.timeline_oxygen_manual, it) }
-                    val automatic = current.oxygen
+                    manual.filterNot { it.lowConfidence }.map { it.percent }.mean()?.let { line(R.string.timeline_oxygen_manual, it) }
+                    val automatic = current.oxygen.filterNot { it.lowConfidence }
                     automatic.map { it.percent }.mean()?.let { line(R.string.timeline_oxygen, automatic.size, it) }
                     val night = automatic.filter { it.context == HrContext.SLEEP }.map { it.percent }
                     night.mean()?.let { line(R.string.timeline_oxygen_night, it, night.min()) }
-                    val low = manual.count { it.lowConfidence } + automatic.count { it.lowConfidence }
+                    val low = manual.count { it.lowConfidence } + current.oxygen.count { it.lowConfidence }
                     if (low > 0) line(R.string.timeline_oxygen_uncertain, low)
                     val recent = attempts.filter { it.tsMs in period.from until period.until }
                     if (recent.isNotEmpty()) line(R.string.timeline_attempts, recent.count { it.outcome != Spo2Outcome.MEASURED })
@@ -172,7 +175,14 @@ internal fun ReportInputs.buildReport(
     val header = buildList {
         add("${period.label()} · ${period.zone.id}")
         add(res.getString(R.string.timeline_compared, period.previous.label()))
-        add(res.getString(R.string.timeline_count, records.size, days.size, period.days))
+        if (period.days == 1 || records.isEmpty()) {
+            val automatic = listOf(
+                Metric.HEART_RATE to current.minutes.size, Metric.SPO2 to current.oxygen.size,
+                Metric.SKIN_TEMPERATURE to current.temperatures.size, Metric.STRESS to current.stress.size,
+            ).filter { selected == null || selected == it.first }.sumOf { it.second }
+            if (records.isNotEmpty()) add(res.getString(R.string.report_manual_count, records.size))
+            if (automatic > 0) add(res.getString(R.string.report_automatic_count, automatic))
+        } else add(res.getString(R.string.timeline_count, records.size, days.size, period.days))
         if (selected == null && goal.isNotEmpty()) add(res.getString(R.string.timeline_goals, completed, period.days))
     }
     // Individual reports include every matching manual reading. An overview contains aggregates only.

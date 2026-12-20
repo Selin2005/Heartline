@@ -728,7 +728,7 @@
     <string name="settings_sharing">Sharing</string>
     <string name="settings_ai_prompt">Question sent to AI apps</string>
     <string name="settings_ai_prompt_default">Default: explain my results in plain language</string>
-    <string name="settings_ai_attach_pdf">Attach the report (PDF or image) when the app accepts it</string>
+    <string name="settings_ai_attach_pdf">Preselect PDF attachment when asking AI</string>
     <string name="settings_report_name">Name on reports and exports</string>
     <string name="report_name_preferred">Preferred name (nickname)</string>
     <string name="report_name_full">Full name</string>

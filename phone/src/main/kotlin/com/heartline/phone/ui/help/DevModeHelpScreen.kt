@@ -18,7 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.heartline.phone.R
@@ -52,7 +51,7 @@ fun DevModeHelpScreen(onBack: (() -> Unit)? = null, onCheckOnWatch: () -> Unit =
                 devModeSteps.forEachIndexed { i, step ->
                     Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(bottom = if (i == devModeSteps.lastIndex) 0.dp else 16.dp)) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(28.dp).background(colors.primary, CircleShape)) {
-                            Text("${i + 1}", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                            Text("${i + 1}", style = MaterialTheme.typography.labelLarge, color = colors.background)
                         }
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {

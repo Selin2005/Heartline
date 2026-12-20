@@ -58,7 +58,8 @@ class HistoryEventsTest {
         val unread = HistoryFilter(null, Source.ALL, ResultFilter.ALL, true, EventCategory.UNREAD)
         assertEquals(1, FilterSelection(DateFilter.recentHistory, unread).count)
         val report = FilterSelection(DateFilter(30)).pickDate(LocalDate.of(2026, 12, 19))
-        assertEquals(DateFilter(30), report.clearDate().dates)
+        assertEquals(DateFilter(1, LocalDate.of(2026, 12, 19)), report.dates)
+        assertEquals(DateFilter(7), report.clearDate().dates)
         assertEquals(FilterSelection(DateFilter(7)), report.reset())
         assertEquals(0, report.reset().count)
     }

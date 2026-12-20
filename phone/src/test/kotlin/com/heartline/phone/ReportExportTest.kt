@@ -12,6 +12,7 @@ import com.heartline.phone.ui.history.pages
 import com.heartline.phone.ui.history.paintSummary
 import com.heartline.phone.ui.history.Period
 import com.heartline.phone.ui.history.ExportSnapshot
+import com.heartline.phone.ui.history.compact
 import com.heartline.phone.ui.history.TimelineEntry
 import com.heartline.phone.data.RecordEntity
 import com.heartline.phone.data.StoredRecord
@@ -150,6 +151,9 @@ class ReportExportTest {
         assertTrue("97%" !in edited.overview(context))
         assertTrue("Signs of AFib" in edited.overview(context))
         assertTrue("Fatigue" in edited.details(context, edited.rows))
+        assertTrue("Fatigue" !in edited.copy(symptoms = false).details(context, edited.rows))
+        assertTrue("02:00" in snapshot.compact(context, listOf(oxygen)))
+        assertTrue("02:00" !in snapshot.copy(period = period.copy(days = 7)).compact(context, listOf(oxygen)))
 
         var count = 0
         fun canvas(width: Int = 595, height: Int = 842): Canvas {
@@ -165,7 +169,7 @@ class ReportExportTest {
         section("Overview", snapshot.overview(context))
         section("Blood oxygen", snapshot.details(context, listOf(oxygen)))
         section("ECG", snapshot.details(context, listOf(rhythm)))
-        EcgReportPainter().draw(canvas(842, 595), EcgReportBuilder(context).data(ecg.copy(startedAtMs = rhythm.at)))
+        EcgReportPainter().draw(canvas(), EcgReportBuilder(context).data(ecg.copy(startedAtMs = rhythm.at)))
         assertEquals(4, count)
         section("Extended", "Long note ".repeat(1200))
         assertTrue(count > 5)

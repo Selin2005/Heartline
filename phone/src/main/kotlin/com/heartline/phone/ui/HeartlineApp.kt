@@ -249,10 +249,11 @@ fun HeartlineApp(
         if (metric == null) navController.navigateTab(Routes.REPORTS) else navController.navigate("report/${metric.name}")
     }
     fun fromHistory() = navController.previousBackStackEntry?.destination?.route in listOf(Routes.HISTORY, Routes.HISTORY_FOR)
-    fun shareEcg(current: com.heartline.phone.ui.model.EcgRecordUi) {
+    fun shareEcg(current: com.heartline.phone.ui.model.EcgRecordUi, ask: Boolean = false) {
         share(
             ShareRequest(
                 kind = "ECG",
+                askDirectly = ask,
                 title = context.getString(R.string.metric_ecg),
                 subtitle = "${current.reportTime} · ${context.getString(current.result.label)}",
                 formats = listOf(
@@ -362,6 +363,8 @@ fun HeartlineApp(
                 listOf(Routes.REPORTS, Routes.REPORT_FOR, Routes.WEEK).forEach { path ->
                     composable(path) { entry ->
                         ReportsRoute(
+                            navigation = navController,
+                            owner = entry,
                             share = share,
                             onHistory = historyFor,
                             onOpenPostural = { navController.navigate(Routes.POSTURAL) },
@@ -577,20 +580,20 @@ fun HeartlineApp(
                     }
                     val id = current?.recordId
                     val saved = id?.let { remember(it) { records.observe(it) }.collectAsStateWithLifecycle(null).value }
+                    val result = (saved?.summary ?: current?.summary)?.let { summary ->
+                        val res = context.resources
+                        val lines = listOfNotNull(
+                            (saved?.entity?.startedAtMs ?: current?.startedAtMs)?.takeIf { it > 0 }?.let { com.heartline.phone.share.reportTime(it) },
+                            summary.displayValue(res, fahrenheit), summary.badge(res),
+                        ) + summary.details(res, fahrenheit) + context.getString(R.string.not_a_diagnosis)
+                        summaryRequest(context, metric.name, context.getString(metric.label), lines.joinToString("\n"))
+                    }
                     com.heartline.phone.ui.measure.MeasureScreen(
                         current?.copy(summary = saved?.summary ?: current.summary),
                         metric,
                         com.heartline.phone.ui.measure.MeasureActions(
-                            onShare = (saved?.summary ?: current?.summary)?.let { summary ->
-                                {
-                                    val res = context.resources
-                                    val lines = listOfNotNull(
-                                        (saved?.entity?.startedAtMs ?: current?.startedAtMs)?.takeIf { it > 0 }?.let { com.heartline.phone.share.reportTime(it) },
-                                        summary.displayValue(res, fahrenheit), summary.badge(res),
-                                    ) + summary.details(res, fahrenheit) + context.getString(R.string.not_a_diagnosis)
-                                    share(summaryRequest(context, metric.name, context.getString(metric.label), lines.joinToString("\n")))
-                                }
-                            },
+                            onShare = result?.let { { share(it) } },
+                            onAsk = result?.let { { share(it.copy(askDirectly = true)) } },
                             onCancel = manager::cancel,
                             onRetry = { manager.start(metric) },
                             onDone = {
@@ -754,6 +757,7 @@ fun HeartlineApp(
                             current,
                             onBack = goBack,
                             onShare = { shareEcg(current) },
+                            onAsk = { shareEcg(current, true) },
                             onHistory = if (fromHistory()) null else { { historyFor(Metric.ECG) } },
                             onRepeat = { measure(Metric.ECG) },
                             onDelete = { confirmDelete = true },

@@ -27,6 +27,7 @@ import com.heartline.phone.report.EcgReportBuilder
 import com.heartline.phone.ui.model.RecordFormatter
 import com.heartline.phone.data.BpRepository
 import com.heartline.phone.data.HeartDao
+import com.heartline.phone.data.HeartRepository.Companion.toProbe
 import com.heartline.phone.data.RecordRepository
 import com.heartline.phone.data.SettingsRepository
 import com.heartline.phone.ui.components.CardTitle
@@ -49,6 +50,8 @@ import java.time.LocalDate
 
 @Composable
 fun ReportsRoute(
+    navigation: androidx.navigation.NavController,
+    owner: androidx.navigation.NavBackStackEntry,
     share: (ShareRequest) -> Unit,
     onHistory: (Metric?) -> Unit,
     onOpenPostural: () -> Unit,
@@ -63,17 +66,22 @@ fun ReportsRoute(
     val dao = koinInject<BpDao>()
     val formatter = koinInject<RecordFormatter>()
     val painter = koinInject<EcgReportBuilder>()
-    var exporting by remember { mutableStateOf<ExportSnapshot?>(null) }
-    exporting?.let { snapshot ->
-        ExportOptions(snapshot, { exporting = null }) { selection ->
-            exporting = null
-            share(selection.request(context, records, formatter, painter))
-        }
-    }
+    val profile = koinInject<com.heartline.phone.data.ProfileRepository>()
+    val repository = koinInject<com.heartline.phone.data.HeartRepository>()
     val settings = koinInject<SettingsRepository>()
     val now = today()
     var dates by rememberSaveable(weekEnd) { mutableStateOf(DateFilter(7, weekEnd?.let(LocalDate::ofEpochDay))) }
     var selected by rememberSaveable { mutableStateOf(metric) }
+    androidx.compose.runtime.DisposableEffect(navigation, owner) {
+        val listener = androidx.navigation.NavController.OnDestinationChangedListener { controller, _, _ ->
+            if (controller.currentBackStackEntry != owner) {
+                dates = DateFilter(7, weekEnd?.let(LocalDate::ofEpochDay))
+                selected = metric
+            }
+        }
+        navigation.addOnDestinationChangedListener(listener)
+        onDispose { navigation.removeOnDestinationChangedListener(listener) }
+    }
     var retry by remember { mutableIntStateOf(0) }
     val period = dates.period(now)
     val result = key(period, selected, retry) {
@@ -91,16 +99,28 @@ fun ReportsRoute(
                     readings.inPeriod(period).history(period, all).withEvents(period, all, alerts, attempts, probes, cuff, calibrations).values.flatten()
                 }
             }
+            val rises = combine(
+                heart.minutes(period.previous.from - 900000L, period.until + 600000L),
+                heart.observeStandProbes(period.previous.from - 900000L, period.until + 600000L),
+                repository.riseSymptoms,
+                profile.profile,
+            ) { minutes, probes, symptoms, user ->
+                val minimum = com.heartline.shared.pots.OrthostaticEventDetector.minRiseFor(user?.age())
+                val found = com.heartline.phone.ui.model.PosturalSummaries.events(minutes, probes.map { it.toProbe() }, minOf(System.currentTimeMillis(), period.until + 600000L), minimum)
+                Rises(found.filter { it.startMs in period.from until period.until }, symptoms, found.count { it.startMs in period.previous.from until period.previous.until })
+            }
             combine(
                 timeline(records, heart, period.previous.from, period.until),
-                events,
+                combine(events, rises) { entries, detected -> entries to detected },
                 bp.validations,
                 bp.calibration,
                 settings.monitor,
             ) { readings, entries, checks, calibration, prefs ->
-                val rows = entries(readings)
+                val rows = entries.first(readings)
                 val data = ReportInputs(readings, rows.flatMap { it.attempts }, checks, calibration?.isValid(System.currentTimeMillis()) == true)
-                Result.success(data.buildReport(context.resources, period, filter, prefs.dailyGoal, prefs.temperatureFahrenheit) to ExportSnapshot(period, rows, prefs.temperatureFahrenheit))
+                val previous = readings.inPeriod(period.previous).history(period.previous, all).values.flatten()
+                val snapshot = ExportSnapshot(period, rows, prefs.temperatureFahrenheit, rises = entries.second, previous = previous)
+                Result.success(data.buildReport(context.resources, period, filter, prefs.dailyGoal, prefs.temperatureFahrenheit) to snapshot)
             }.catch { emit(Result.failure(it)) }.flowOn(Dispatchers.Default)
         }.collectAsStateWithLifecycle(null).value
     }
@@ -111,7 +131,10 @@ fun ReportsRoute(
         failed = result?.isFailure == true,
         changeDates = { dates = it },
         select = { selected = it },
-        export = snapshot?.takeIf { it.rows.isNotEmpty() }?.let { { exporting = it } },
+        export = snapshot?.takeIf { it.rows.any { row -> selected == null || row.metric == selected } }?.let { snap ->
+            { share(snap.request(context.applicationContext, records, formatter, painter, selected)) }
+        },
+        rises = snapshot?.rises,
         onHistory = onHistory,
         onOpenPostural = onOpenPostural,
         onRetry = { retry++ },
@@ -133,6 +156,7 @@ internal fun ReportsScreen(
     onOpenPostural: () -> Unit,
     onRetry: () -> Unit,
     onBack: (() -> Unit)?,
+    rises: Rises? = null,
 ) {
     val selection = FilterSelection(dates)
     val period = dates.period(now)
@@ -146,7 +170,7 @@ internal fun ReportsScreen(
         },
     ) {
         item {
-            FilterStrip(selected, selection, select) { changeDates(selection.reset().dates) }
+            FilterStrip(selected, selection, select) { select(null); changeDates(selection.reset().dates) }
         }
         if (report == null) item { LoadStatus(failed, onRetry) }
         else {
@@ -155,7 +179,7 @@ internal fun ReportsScreen(
                     CardTitle(if (selected == null) report.title else stringResource(R.string.timeline_overview))
                     // The date range is already displayed in the page header.
                     report.header.drop(1).forEach { Caption(it) }
-                    if (!report.hasData) Caption(stringResource(R.string.timeline_empty))
+                    if (!report.hasData && (selected != null && selected != Metric.HEART_RATE || rises?.events.isNullOrEmpty())) Caption(stringResource(R.string.timeline_empty))
                 }
             }
             report.sections.forEach { section ->
@@ -167,13 +191,16 @@ internal fun ReportsScreen(
                     }
                 }
             }
+            if ((selected == null || selected == Metric.HEART_RATE) && rises != null && rises.events.isNotEmpty()) item {
+                RoundedCard(Modifier.gutter(), onClick = onOpenPostural) {
+                    CardTitle(stringResource(R.string.postural_report_title))
+                    rises.summary(period).forEach { Caption(it) }
+                    LinkButton(stringResource(R.string.action_view_all), onOpenPostural)
+                }
+            }
             if (export != null) item {
-                PillButton("Choose report contents", export, Modifier.gutter())
+                PillButton(stringResource(R.string.create_report), export, Modifier.gutter())
             }
-            if (selected == null || selected == Metric.HEART_RATE) item {
-                TonalPillButton(stringResource(R.string.postural_report_title), onOpenPostural, Modifier.gutter())
-            }
-            item { RoundedCard(Modifier.gutter()) { Caption(report.disclaimer) } }
         }
     }
 }
@@ -205,9 +232,10 @@ fun RecordRoute(
     val summary = reading.summary
     val lines = listOfNotNull(summary.displayValue(context.resources, f), summary.badge(context.resources)) +
         summary.details(context.resources, f, checks.firstOrNull { it.readingId == id })
+    val result = summaryRequest(context, metric.name, title, (listOf(time) + lines + context.getString(R.string.not_a_diagnosis)).joinToString("\n"))
     ReachabilityScaffold(title = title, subtitle = time, onBack = onBack, actions = {
         com.heartline.phone.ui.components.ResultActions(
-            share = { share(summaryRequest(context, metric.name, title, (listOf(time) + lines + context.getString(R.string.not_a_diagnosis)).joinToString("\n"))) },
+            share = { share(result) },
             history = onViewHistory?.let { open -> { open(metric) } },
             delete = onDelete?.let { { deleting = true } },
         )
@@ -219,7 +247,7 @@ fun RecordRoute(
                 lines.drop(1).forEach { Caption(it) }
             }
         }
-        item { Guidance(summary, Modifier.gutter()) }
+        item { Guidance(summary, Modifier.gutter(), onAsk = { share(result.copy(askDirectly = true)) }) }
         onRepeat?.let { repeat -> item { TonalPillButton(stringResource(R.string.measure_again), { repeat(metric) }, Modifier.gutter()) } }
     }
     if (deleting && onDelete != null) AlertDialog(

@@ -105,7 +105,7 @@ fun TodayProgress(
 private fun GoalRing(metric: Metric, result: RecordSummary?, fahrenheit: Boolean, modifier: Modifier, open: () -> Unit) {
     val colors = HeartlineTheme.colors
     val ink = colors.metric(metric)
-    val progress by animateFloatAsState(if (result == null) 0f else 1f, tween(460), label = "check-in")
+    val progress by animateFloatAsState(if (result == null) 0f else 1f, tween(if (com.heartline.phone.ui.theme.LocalReduceMotion.current) 0 else 460), label = "check-in")
     val value = when (result) {
         is RecordSummary.Ecg -> interpretEcg(result.result, result.metrics).headline()?.let { stringResource(it) } ?: result.bpm()?.let { "$it bpm" }
         is RecordSummary.BloodPressure -> "${result.systolic}/${result.diastolic}"
@@ -137,6 +137,8 @@ private fun GoalRing(metric: Metric, result: RecordSummary?, fahrenheit: Boolean
         }
         Text(stringResource(metric.label), style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Text(value ?: status, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        if (attention) Text(stringResource(R.string.daily_review), color = colors.statusWarn, style = MaterialTheme.typography.labelSmall)
+        if (attention) Surface(color = colors.statusWarn.copy(alpha = 0.13f), shape = androidx.compose.foundation.shape.RoundedCornerShape(50)) {
+            Text(stringResource(R.string.daily_review), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = colors.statusWarn, style = MaterialTheme.typography.labelMedium)
+        }
     }
 }

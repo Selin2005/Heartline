@@ -44,9 +44,9 @@ internal data class FilterSelection(val dates: DateFilter, val history: HistoryF
 
     fun reset() = FilterSelection(defaultDates, history?.let { HistoryFilter(it.metric, Source.ALL, ResultFilter.ALL) })
 
-    fun pickDate(day: LocalDate) = copy(dates = if (history == null) dates.copy(end = day) else DateFilter(1, day))
+    fun pickDate(day: LocalDate) = copy(dates = DateFilter(1, day))
 
-    fun clearDate() = copy(dates = if (history == null) dates.clearDate() else defaultDates)
+    fun clearDate() = copy(dates = defaultDates)
 
     fun labels() = buildList {
         history?.let {
@@ -64,7 +64,7 @@ internal data class FilterSelection(val dates: DateFilter, val history: HistoryF
 private fun DateFilter.description() = when {
     end == null && days == 1 -> stringResource(R.string.filter_today)
     end == null -> stringResource(R.string.filter_latest, days)
-    days == 1 -> end.displayDate()
+    days == 1 -> end.displayDate() + hourLabel(firstMinute, lastMinute)
     else -> stringResource(R.string.filter_until, days, end.displayDate())
 }
 
@@ -156,6 +156,16 @@ internal fun FilterPanel(selection: FilterSelection, today: LocalDate, apply: (F
         open = null
         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
     }
+    var custom by rememberSaveable { mutableStateOf(false) }
+    var hours by rememberSaveable { mutableStateOf(false) }
+    if (custom) RangeDialog(today, { custom = false }) {
+        custom = false
+        update(draft.copy(dates = it))
+    }
+    if (hours) HoursDialog(draft.dates, today, { hours = false }) {
+        hours = false
+        update(draft.copy(dates = it))
+    }
     if (calendar) DateDialog(draft.dates.end ?: today, today, { calendar = false }) { update(draft.pickDate(it)) }
     Column(Modifier.fillMaxWidth().gutter().padding(bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -165,10 +175,14 @@ internal fun FilterPanel(selection: FilterSelection, today: LocalDate, apply: (F
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).animateContentSize()) {
             ChoiceRow(R.string.filter_range, draft.dates.description(), open, ::toggle) {
                 for (days in listOf(1, 7, 30)) {
-                    val range = DateFilter(days, draft.dates.end.takeIf { draft.history == null })
+                    val range = DateFilter(days)
                     Option(range.description(), draft.dates == range) { update(draft.copy(dates = range)) }
                 }
                 Option(stringResource(R.string.timeline_day), false) { calendar = true }
+                if (draft.history == null) {
+                    Option(stringResource(R.string.custom_dates), false) { custom = true }
+                    if (draft.dates.days == 1) Option(stringResource(R.string.custom_hours), false) { hours = true }
+                }
                 if (draft.dates.end != null) Option(stringResource(R.string.timeline_clear_date), false) { update(draft.clearDate()) }
             }
             draft.history?.let { filter ->
@@ -205,7 +219,7 @@ internal fun FilterPanel(selection: FilterSelection, today: LocalDate, apply: (F
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(stringResource(R.string.filter_notifications), Modifier.weight(1f))
-                    Switch(filter.alertsOnly, onCheckedChange = null)
+                    com.heartline.phone.ui.settings.OneUiSwitch(filter.alertsOnly, null, true)
                 }
             }
         }
@@ -238,4 +252,41 @@ private fun Option(text: String, selected: Boolean, click: () -> Unit) {
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         if (selected) Icon(Icons.Rounded.Check, null, tint = HeartlineTheme.colors.statusNormal)
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RangeDialog(today: LocalDate, close: () -> Unit, apply: (DateFilter) -> Unit) {
+    val state = rememberDateRangePickerState(selectableDates = object : SelectableDates {
+        override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= today.toEpochDay() * 86400000L
+    })
+    val start = state.selectedStartDateMillis
+    val end = state.selectedEndDateMillis
+    DatePickerDialog(onDismissRequest = close, confirmButton = {
+        Button(enabled = start != null && end != null, onClick = {
+            if (start != null && end != null) apply(DateFilter(((end-start)/86400000L).toInt()+1, LocalDate.ofEpochDay(end/86400000L)))
+        }) { Text(stringResource(android.R.string.ok)) }
+    }, dismissButton = { TextButton(onClick = close) { Text(stringResource(android.R.string.cancel)) } }) {
+        DateRangePicker(state, Modifier.weight(1f), title = null)
+    }
+}
+
+@Composable
+private fun HoursDialog(dates: DateFilter, today: LocalDate, close: () -> Unit, apply: (DateFilter) -> Unit) {
+    var start by rememberSaveable { mutableStateOf(clockLabel(dates.firstMinute)) }
+    var end by rememberSaveable { mutableStateOf(clockLabel(dates.lastMinute)) }
+    val first = parseMinute(start)
+    val last = parseMinute(end)
+    val day = dates.end ?: today
+    val zone = java.time.ZoneId.systemDefault()
+    fun exists(min: Int) = zone.rules.getValidOffsets(day.atStartOfDay().plusMinutes(min.toLong())).isNotEmpty()
+    val valid = first != null && last != null && first < last && exists(first) && exists(last)
+    AlertDialog(onDismissRequest = close, title = { Text(day.displayDate()) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(start, { start = it }, singleLine = true, label = { Text(stringResource(R.string.start_time)) })
+            OutlinedTextField(end, { end = it }, singleLine = true, label = { Text(stringResource(R.string.end_time)) })
+        }
+    }, confirmButton = {
+        Button(enabled = valid, onClick = { apply(DateFilter(1, day, first!!, last!!)) }) { Text(stringResource(android.R.string.ok)) }
+    }, dismissButton = { TextButton(onClick = close) { Text(stringResource(android.R.string.cancel)) } })
 }

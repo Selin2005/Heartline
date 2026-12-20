@@ -10,21 +10,21 @@ import org.junit.Test
 
 class EcgStripLayoutTest {
     @Test
-    fun threeTenSecondStripsFitOnA4Landscape() {
+    fun fiveSixSecondStripsFitOnA4Portrait() {
         val strips = EcgStripLayout.strips(15_000, 500)
-        assertEquals(3, strips.size)
-        assertEquals(708.66, strips[0].width, 0.01) // 250 mm
+        assertEquals(5, strips.size)
+        assertEquals(425.20, strips[0].width, 0.01) // 150 mm
         strips.forEach {
             assertTrue(it.left > 0 && it.left + it.width < EcgStripLayout.PAGE_WIDTH_PT)
             assertTrue(it.top + it.height < EcgStripLayout.PAGE_HEIGHT_PT - EcgStripLayout.mm(12.0))
         }
-        assertEquals(10_000 until 15_000, strips[2].fromSample until strips[2].toSample)
-        // 10 s of samples spans exactly the strip width.
-        assertEquals(strips[0].width, 5_000 * EcgStripLayout.xScale(500), 1e-6)
+        assertEquals(12_000 until 15_000, strips[4].fromSample until strips[4].toSample)
+        // 6 s of samples spans exactly the strip width.
+        assertEquals(strips[0].width, 3_000 * EcgStripLayout.xScale(500), 1e-6)
     }
 
     @Test
     fun shortRecordingsProduceFewerStrips() {
-        assertEquals(2, EcgStripLayout.strips(7_000, 500).size)
+        assertEquals(3, EcgStripLayout.strips(7_000, 500).size)
     }
 }

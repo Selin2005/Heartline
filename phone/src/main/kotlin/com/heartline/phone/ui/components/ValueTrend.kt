@@ -76,7 +76,7 @@ internal fun ValueTrend(
     val previous = stringResource(R.string.trend_previous)
     val next = stringResource(R.string.trend_next)
     val source = stringResource(if (point.source == TrendSource.MANUAL) R.string.timeline_manual else R.string.timeline_auto)
-    val selectedX by animateFloatAsState(point.position(first, last), tween(210), label = "marker")
+    val selectedX by animateFloatAsState(point.position(first, last), tween(if (com.heartline.phone.ui.theme.LocalReduceMotion.current) 0 else 210), label = "marker")
     fun choose(x: Float, width: Int) {
         selected = valid.indices.minBy { abs(valid[it].position(first, last) * width - x) }
     }

@@ -41,8 +41,8 @@ import java.time.format.FormatStyle
 import kotlin.math.abs
 
 /** A null end follows the local day, including after midnight and state restoration. */
-internal data class DateFilter(val days: Int, val end: LocalDate? = null) : java.io.Serializable {
-    fun period(today: Period) = Period(end ?: today.end, days, today.zone)
+internal data class DateFilter(val days: Int, val end: LocalDate? = null, val firstMinute: Int = 0, val lastMinute: Int = 1440) : java.io.Serializable {
+    fun period(today: Period) = Period(end ?: today.end, days, today.zone, firstMinute, lastMinute)
 
     fun clearDate() = copy(end = null)
 
@@ -52,16 +52,16 @@ internal data class DateFilter(val days: Int, val end: LocalDate? = null) : java
 }
 
 /** Half-open local-day bounds, including on 23/25-hour days. */
-internal data class Period(val end: LocalDate, val days: Int, val zone: ZoneId) {
+internal data class Period(val end: LocalDate, val days: Int, val zone: ZoneId, val firstMinute: Int = 0, val lastMinute: Int = 1440) {
     val start: LocalDate = end.minusDays(days - 1L)
-    val from = start.atStartOfDay(zone).toInstant().toEpochMilli()
-    val until = end.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    val from = start.atStartOfDay().plusMinutes(firstMinute.toLong()).atZone(zone).toInstant().toEpochMilli()
+    val until = end.atStartOfDay().plusMinutes(lastMinute.toLong()).atZone(zone).withLaterOffsetAtOverlap().toInstant().toEpochMilli()
     val previous get() = copy(end = start.minusDays(1))
     val dates get() = List(days) { start.plusDays(it.toLong()) }
 
     fun date(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
 
-    fun label(): String = if (days == 1) end.displayDate() else "${start.displayDate()} – ${end.displayDate()}"
+    fun label(): String = if (days == 1) end.displayDate() + hourLabel(firstMinute, lastMinute) else "${start.displayDate()} – ${end.displayDate()}"
 }
 
 internal fun LocalDate.displayDate(): String = format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
@@ -402,3 +402,14 @@ internal data class ReportInputs(
     val cuff: List<BpValidationEntity> = emptyList(),
     val calibrationValid: Boolean? = null,
 )
+
+internal fun clockLabel(min: Int) = "%02d:%02d".format(java.util.Locale.ROOT, min / 60, min % 60)
+
+internal fun hourLabel(start: Int, end: Int) = if (start == 0 && end == 1440) "" else " · "+clockLabel(start)+"–"+clockLabel(end)
+
+internal fun parseMinute(value: String): Int? =
+    when {
+        value == "24:00" -> 1440
+        value.length != 5 -> null
+        else -> runCatching { java.time.LocalTime.parse(value).toSecondOfDay() / 60 }.getOrNull()
+    }

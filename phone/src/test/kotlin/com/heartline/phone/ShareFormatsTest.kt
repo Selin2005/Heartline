@@ -32,7 +32,7 @@ class ShareFormatsTest {
         val aggregate = request.copy(metric = com.heartline.shared.model.Metric.BLOOD_PRESSURE)
         assertEquals(aggregate.preferenceKey, request.copy(kind = "BLOOD_PRESSURE").preferenceKey)
         assertEquals("AfterGettingUp", aggregate.copy(kind = "AfterGettingUp").preferenceKey)
-        assertEquals(listOf("pdf", "png", "txt", "zip"), options.map { it.extension })
+        assertEquals(listOf("pdf", "png", "zip"), options.map { it.extension })
         assertEquals(0, options.preferredIndex("zip"))
         assertEquals(0, options.preferredIndex("unknown"))
         assertEquals(1, options.preferredIndex("png"))
@@ -44,10 +44,9 @@ class ShareFormatsTest {
         val request = summaryRequest(context, "BODY_COMPOSITION", "Body composition", "Body fat · 21.4%\nWeight · 76.4 kg\n" + trend.description, trend)
         val options = request.options(context, 0xff53e0ae.toInt())
         runBlocking {
-            val text = options.single { it.extension == "txt" }
-            assertTrue(text.build("named.txt", "Example", null).readText().contains("Example"))
-            val anonymous = text.build("private.txt", null, null).readText()
-            assertEquals(request.text("", null).trim(), anonymous)
+            assertTrue(options.none { it.extension == "txt" })
+            assertEquals(listOf("pdf"), request.copy(kind = "Overview").options(context).map { it.extension })
+            val anonymous = request.text("", null).trim()
             assertTrue("Example" !in anonymous && "21.4%" in anonymous)
             val image = options.single { it.extension == "png" }.build("body.png", null, null)
             val bitmap = BitmapFactory.decodeFile(image.path)

@@ -63,6 +63,7 @@ import java.util.Locale
 /** What the screen can ask for besides cancel and retry. */
 data class MeasureActions(
     val onShare: (() -> Unit)? = null,
+    val onAsk: (() -> Unit)? = null,
     val onCancel: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onDone: () -> Unit = {},
@@ -88,7 +89,7 @@ fun MeasureScreen(
     onBack: () -> Unit,
     fahrenheit: Boolean = false,
     synced: Boolean = false,
-    animate: Boolean = true,
+    animate: Boolean = !com.heartline.phone.ui.theme.LocalReduceMotion.current,
     frameMs: Long? = null,
 ) {
     val colors = HeartlineTheme.colors
@@ -188,7 +189,7 @@ fun MeasureScreen(
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(16.dp))
-                    ui?.summary?.let { com.heartline.phone.ui.history.Guidance(it, onRetry = actions.onRetry) }
+                    ui?.summary?.let { com.heartline.phone.ui.history.Guidance(it, onRetry = actions.onRetry, onAsk = actions.onAsk) }
                     // Stacked, full width: side by side, a large font cut "Measure again" in two.
                     PillButton(stringResource(R.string.action_done), onClick = actions.onDone, color = accent)
                     Spacer(Modifier.height(10.dp))

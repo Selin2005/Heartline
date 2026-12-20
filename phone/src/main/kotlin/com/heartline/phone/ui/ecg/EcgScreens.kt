@@ -3,6 +3,8 @@
 
 package com.heartline.phone.ui.ecg
 
+import com.heartline.phone.ui.theme.ink
+
 import kotlinx.coroutines.launch
 import com.heartline.phone.ui.components.ResultActions
 import com.heartline.phone.ui.components.ValueTrend
@@ -174,7 +176,7 @@ private fun StepNumber(n: Int) {
         contentAlignment = Alignment.Center,
         modifier = Modifier.size(26.dp).clip(CircleShape).background(HeartlineTheme.colors.ecg),
     ) {
-        Text("$n", style = MaterialTheme.typography.labelMedium, color = androidx.compose.ui.graphics.Color.White)
+        Text("$n", style = MaterialTheme.typography.labelMedium, color = HeartlineTheme.colors.ecg.ink())
     }
 }
 
@@ -260,6 +262,7 @@ fun EcgDetailScreen(
     onDelete: () -> Unit = {},
     onEditSymptoms: () -> Unit = {},
     detailsOpen: Boolean = false,
+    onAsk: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
 ) {
     val colors = HeartlineTheme.colors
@@ -329,13 +332,13 @@ fun EcgDetailScreen(
                     Text(stringResource(com.heartline.datalayer.R.string.ecg_disagreement), color = colors.statusWarn)
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(stringResource(R.string.not_a_diagnosis), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
         item {
             com.heartline.phone.ui.history.Guidance(
                 com.heartline.shared.model.RecordSummary.Ecg(record.summaryBpm, record.result, 0f, record.symptoms, record.metrics),
                 Modifier.gutter(),
+                onAsk = onAsk,
             )
         }
         record.detailMetrics?.let { metrics ->
@@ -385,7 +388,6 @@ fun EcgDetailScreen(
                     CardTitle(stringResource(com.heartline.datalayer.R.string.ecg_opinion_title)) { Text(if (opinion) "−" else "+", color = colors.onBackground) }
                     if (opinion) {
                         Text(stringResource(result.label), color = colors.onBackground)
-                        Text(stringResource(R.string.not_a_diagnosis), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 }
             }

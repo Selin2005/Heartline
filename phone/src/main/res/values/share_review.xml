@@ -16,7 +16,7 @@
     <string name="review_save_error">Could not save your file. Check storage and folder access, then try again.</string>
     <string name="review_cancelled">Save cancelled</string>
     <string name="review_ai_text">Only the text below will be shared.</string>
-    <string name="review_ai_file">This file and the message below will be shared.</string>
+    <string name="review_ai_file">This PDF and your question will be shared.</string>
     <string name="review_page">Page %1$d of %2$d</string>
     <string name="review_previous">Previous</string>
     <string name="review_next">Next</string>

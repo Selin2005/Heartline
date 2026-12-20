@@ -78,37 +78,37 @@ class EcgReportPainter(private val regular: Typeface = Typeface.DEFAULT, private
         text.typeface = regular
         text.textSize = 9f
         text.color = Color.rgb(110, 110, 118)
-        drawLines(canvas, data.recordedAt, left, y + 14f, mm(94.0).toFloat())
+        drawLines(canvas, data.recordedAt, left, y + 14f, EcgStripLayout.PAGE_WIDTH_PT - left * 2)
 
         // Result with a coloured dot.
         val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = data.resultColor }
-        y += 54f
+        y += 40f
         canvas.drawCircle(left + 4f, y - 4f, 4f, dot)
         text.typeface = bold
         text.textSize = 13f
         text.color = Color.rgb(17, 17, 20)
         canvas.drawText(data.result, left + 14f, y, text)
 
-        // Detail columns to the right of the title block.
-        var x = mm(110.0).toFloat()
-        data.details.forEach { (label, value) ->
+        val step = (EcgStripLayout.PAGE_WIDTH_PT - 2 * left) / 4f
+        var x = left
+        data.details.forEachIndexed { index, (label, value) ->
             text.typeface = regular
             text.textSize = 8f
             text.color = Color.rgb(110, 110, 118)
-            canvas.drawText(label, x, mm(EcgStripLayout.MARGIN_MM).toFloat() + 12f, text)
+            canvas.drawText(label, x, y + 26f, text)
             text.typeface = bold
-            text.textSize = 11f
+            text.textSize = if (index == 2) 9f else 11f
             text.color = Color.rgb(17, 17, 20)
-            val width = if (x >= mm(190.0)) EcgStripLayout.PAGE_WIDTH_PT - left - x else mm(39.0).toFloat()
-            drawLines(canvas, value, x, mm(EcgStripLayout.MARGIN_MM).toFloat() + 27f, width)
-            x += mm(42.0).toFloat()
+            val width = if (index == data.details.lastIndex) EcgStripLayout.PAGE_WIDTH_PT - left - x else step - 6f
+            drawLines(canvas, value, x, y + 40f, width)
+            x += step
         }
 
         data.waveNote?.let { note ->
             text.textSize = 9f
             text.typeface = bold
             text.color = Color.rgb(125, 64, 0)
-            canvas.drawText(note, left, y + 23f, text)
+            canvas.drawText(note, left, y + 12f, text)
         }
         val strips = if (data.sampleRateHz > 0) EcgStripLayout.strips(data.samples.size, data.sampleRateHz) else emptyList()
         strips.forEach { strip -> drawStrip(canvas, strip, data) }
@@ -130,9 +130,9 @@ class EcgReportPainter(private val regular: Typeface = Typeface.DEFAULT, private
         canvas.drawText(data.footer, left, bottom, text)
     }
 
-    /** Recording details in three label/value columns; returns the y below them. */
+    /** Recording details in two label/value columns; returns the y below them. */
     private fun drawDetails(canvas: Canvas, rows: List<Pair<String, String>>, left: Float, top: Float): Float {
-        val columns = 3
+        val columns = 2
         val colWidth = (EcgStripLayout.PAGE_WIDTH_PT - 2 * left) / columns
         val perColumn = (rows.size + columns - 1) / columns
         return rows.chunked(perColumn).mapIndexed { column, details ->

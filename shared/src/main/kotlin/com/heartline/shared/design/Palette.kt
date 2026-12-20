@@ -11,11 +11,11 @@ object Palette {
     object Light {
         const val BACKGROUND = 0xFFF6F6F8
         const val SURFACE = 0xFFFFFFFF
-        const val SURFACE_VARIANT = 0xFFEAEEF6
-        const val ON_BACKGROUND = 0xFF141B30
-        const val ON_SURFACE_VARIANT = 0xFF565F73
+        const val SURFACE_VARIANT = 0xFFEDEDF0
+        const val ON_BACKGROUND = 0xFF171719
+        const val ON_SURFACE_VARIANT = 0xFF56565E
         const val DIVIDER = 0xFFE3E3E6
-        const val PRIMARY = 0xFF2054CB
+        const val PRIMARY = 0xFF202024
         const val ECG = 0xFFC02142
         const val BP = 0xFF6739BD
         const val SPO2 = 0xFF006F7A

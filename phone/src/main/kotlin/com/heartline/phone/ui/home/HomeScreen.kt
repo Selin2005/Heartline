@@ -108,10 +108,11 @@ fun HomeScreen(
         // A watch on another version runs other monitoring algorithms: its notices may not match this app.
         versionMismatch?.let { (watch, phone) ->
             item {
-                RoundedCard(Modifier.gutter()) {
-                    com.heartline.phone.ui.components.CardTitle(stringResource(R.string.home_watch_version_title))
+                var expanded by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+                RoundedCard(Modifier.gutter(), onClick = { expanded = !expanded }) {
+                    com.heartline.phone.ui.components.CardTitle(stringResource(R.string.home_watch_version_title) + if (expanded) "  −" else "  +")
                     Spacer(Modifier.height(6.dp))
-                    SmallCaption(stringResource(R.string.home_watch_version_text, watch, phone))
+                    if (expanded) SmallCaption(stringResource(R.string.home_watch_version_text, watch, phone))
                     Spacer(Modifier.height(12.dp))
                     com.heartline.phone.ui.components.TonalPillButton(stringResource(R.string.home_watch_version_action), onClick = onUpdates)
                 }

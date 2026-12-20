@@ -52,6 +52,7 @@ fun RoundedCard(
             .fillMaxWidth()
             .clip(Dimens.cardShape)
             .background(HeartlineTheme.colors.surface)
+            .border(1.dp, HeartlineTheme.colors.divider.copy(alpha = 0.55f), Dimens.cardShape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(contentPadding),
         content = content,

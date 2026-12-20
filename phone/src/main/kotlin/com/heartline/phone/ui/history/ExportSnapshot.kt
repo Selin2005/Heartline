@@ -39,6 +39,11 @@ internal data class ExportSnapshot(
     val rows: List<TimelineEntry>,
     val fahrenheit: Boolean,
     val waves: Boolean = true,
+    val detail: Detail = Detail.AUTO,
+    val rises: Rises? = null,
+    val previous: List<TimelineEntry> = emptyList(),
+    val symptoms: Boolean = true,
+    val charts: Boolean = true,
 ) {
     fun excluding(keys: Set<String>) = copy(rows = rows.filterNot { it.key in keys })
 
@@ -65,7 +70,7 @@ internal data class ExportSnapshot(
             val checks = group.sumOf { it.attempts.size }
             appendLine("Manual · ${manual.size}    Automatic · $automatic    Events · $events    Checks · $checks")
             manual.firstOrNull()?.let { appendLine(context.getString(R.string.timeline_latest, it.summary.displayValue(context.resources, fahrenheit), displayInstant(it.entity.startedAtMs, period.zone))) }
-            val values = group.flatMap { it.automatic }.mapNotNull { it.value?.toDouble() }
+            val values = group.flatMap { it.automatic }.mapNotNull { it.value?.toDouble()?.takeUnless { v -> it.lowConfidence || !v.isFinite() } }
             if (values.isNotEmpty()) {
                 fun format(value: Double) = when (metric) {
                     Metric.SKIN_TEMPERATURE -> com.heartline.shared.model.Temperature.format(value, fahrenheit)
@@ -74,6 +79,16 @@ internal data class ExportSnapshot(
                     else -> "%.1f bpm".format(value)
                 }
                 appendLine("Automatic range  ${format(values.min())} – ${format(values.max())}    Mean  ${format(values.average())}")
+            }
+            if (metric == Metric.HEART_RATE && rises != null && rises.events.isNotEmpty()) {
+                appendLine(context.getString(R.string.postural_report_title)+" · "+rises.summary(period).first())
+            }
+            val prior = previous.filter { it.metric == metric }.points()
+            if (prior.any { it.value != null }) appendLine("Previous period · "+stats(prior, metric, fahrenheit))
+            if (period.days >= 28 && metric != Metric.ECG) {
+                for ((week, samples) in group.points().groupBy { (period.date(it.at).toEpochDay()-period.start.toEpochDay())/7 }.toSortedMap()) {
+                    appendLine("Week of "+period.start.plusDays(week*7).displayDate()+" · "+stats(samples, metric, fahrenheit))
+                }
             }
             if (metric == Metric.ECG) manual.groupingBy { it.summary.displayValue(context.resources, fahrenheit).substringBefore(" · ") }.eachCount().forEach { (result, count) -> appendLine("$result · $count") }
         }
@@ -96,7 +111,8 @@ internal data class ExportSnapshot(
                 appendLine(label(context, row))
                 record?.summary?.let { summary ->
                     summary.badge(res)?.let { appendLine(it) }
-                    summary.details(res, fahrenheit).forEach { appendLine(it) }
+                    val printable = if (!symptoms && summary is com.heartline.shared.model.RecordSummary.Ecg) summary.copy(symptoms = emptyList()) else summary
+                    printable.details(res, fahrenheit).forEach { appendLine(it) }
                 }
                 alert?.let { appendLine(PhoneNotifier.alertText(context, it.toHealthAlert(), fahrenheit)) }
                 standProbe?.toProbe()?.readings?.forEach { appendLine(displayInstant(it.tsMs, period.zone) + " · ${it.bpm} bpm") }
@@ -104,24 +120,16 @@ internal data class ExportSnapshot(
         }
     }
 
-    fun request(context: Context, records: RecordRepository, formatter: RecordFormatter, builder: EcgReportBuilder): ShareRequest {
+    fun request(context: Context, records: RecordRepository, formatter: RecordFormatter, builder: EcgReportBuilder, selected: Metric? = null): ShareRequest {
         val title = context.getString(R.string.timeline_overview)
-        val overview = overview(context)
+        val editor = ReportEditor(this, selected)
         val pdf = ShareFormat("pdf", "application/pdf", R.string.share_format_pdf) { filename, name, profile ->
+            val selection = editor.snapshot()
             val age = profile?.age()?.let { context.resources.getQuantityString(R.plurals.profile_age, it, it) }
             val file = File(File(context.cacheDir, "reports").apply { mkdirs() }, filename)
             val document = PdfDocument()
             try {
-                drawSummary(document, title, listOfNotNull(name, age, overview).joinToString("\n"))
-                for ((metric, group) in rows.groupBy { it.metric }) {
-                    currentCoroutineContext().ensureActive()
-                    drawSummary(document, context.getString(metric.label), details(context, group))
-                    if (waves && metric == Metric.ECG) for (row in group) {
-                        val record = row.record ?: continue
-                        val data = builder.data(formatter.ecg(record, records.displayWave(record)), profile, name)
-                        EcgReportPainter().appendTo(document, data, context)
-                    }
-                }
+                selection.writePages(document, title, name, age, context, records, formatter, builder)
                 try {
                     file.outputStream().use { document.writeTo(it) }
                 } catch (failure: Exception) {
@@ -131,12 +139,55 @@ internal data class ExportSnapshot(
             } finally { document.close() }
             file
         }
-        return ShareRequest("Overview", listOf(pdf), title = title, subtitle = period.label(), text = { prompt, person -> listOfNotNull(prompt, person, title, overview).joinToString("\n") })
+        return ShareRequest("Overview", listOf(pdf), title = title, subtitle = period.label(), text = { prompt, person -> listOfNotNull(prompt, person, title, period.label()).joinToString("\n") }, editor = editor)
+    }
+
+    private suspend fun writePages(
+        document: PdfDocument,
+        title: String,
+        name: String?,
+        age: String?,
+        context: Context,
+        records: RecordRepository,
+        formatter: RecordFormatter,
+        builder: EcgReportBuilder,
+    ) {
+        drawSummary(document, title, listOfNotNull(name, age, overview(context)).joinToString("\n"))
+        val groups = rows.groupBy { it.metric }
+        val sections = buildString {
+            for ((metric, group) in groups) {
+                currentCoroutineContext().ensureActive()
+                appendLine()
+                appendLine(context.getString(metric.label))
+                val body = if (detail == Detail.EACH || metric == Metric.ECG) details(context, group) else compact(context, group)
+                appendLine(body)
+                if (metric == Metric.HEART_RATE && rises != null && rises.events.isNotEmpty()) {
+                    appendLine()
+                    appendLine(context.getString(R.string.postural_report_title))
+                    appendLine(rises.lines(context, period, symptoms).joinToString("\n"))
+                }
+            }
+        }
+        drawSummary(document, context.getString(R.string.report_details), sections)
+        if (charts) for ((metric, group) in groups) {
+            if (metric != Metric.ECG) trend(context, group)?.appendTo(document)
+        }
+        if (waves) for (row in groups[Metric.ECG].orEmpty()) {
+            val record = row.record ?: continue
+            currentCoroutineContext().ensureActive()
+            val ecg = formatter.ecg(record, records.displayWave(record))
+            val page = builder.data(ecg, name = listOfNotNull(name, age).joinToString(" · ").ifBlank { null })
+            val data = page.copy(
+                disclaimer = "",
+                details = if (symptoms) page.details else page.details.filterNot { it.first == context.getString(R.string.ecg_symptoms) },
+            )
+            EcgReportPainter().appendTo(document, data, context)
+        }
     }
 }
 
 internal fun EcgReportData.pages(): Sequence<EcgReportData> = sequence {
-    val seconds = 3 * EcgStripLayout.SECONDS_PER_STRIP
+    val seconds = EcgStripLayout.STRIPS_PER_PAGE * EcgStripLayout.SECONDS_PER_STRIP
     val size = seconds * sampleRateHz
     if (size <= 0) return@sequence
     for (from in samples.indices step size) {
@@ -149,10 +200,54 @@ internal fun EcgReportData.pages(): Sequence<EcgReportData> = sequence {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+class ReportEditor internal constructor(internal val source: ExportSnapshot, selected: Metric?) {
+    internal var excluded by mutableStateOf(source.rows.filter { selected != null && it.metric != selected }.map { it.key }.toSet())
+    internal var detail by mutableStateOf(Detail.AUTO)
+    internal var waves by mutableStateOf(true)
+    internal var symptoms by mutableStateOf(true)
+    internal var charts by mutableStateOf(false)
+    internal var comparison by mutableStateOf(false)
+    internal var postural by mutableStateOf(true)
+    internal val count get() = source.rows.size - excluded.size
+    // Estimate before reading any ECG wave files. Line wrapping and continuation pages can change the total.
+    internal fun estimatedPages(): Int {
+        val chosen = source.rows.filterNot { it.key in excluded }
+        val hourly = detail == Detail.HOUR || detail == Detail.AUTO && source.period.days == 1
+        val groups = chosen.groupBy { it.metric }
+        var lines = groups.size * 3
+        var pages = 1
+        for ((metric, rows) in groups) {
+            if (metric == Metric.ECG) {
+                val recordings = rows.filter { it.record != null }
+                lines += rows.size * 5
+                if (waves) pages += recordings.sumOf { ((it.record!!.entity.durationMs + 29999) / 30000).coerceAtLeast(1).toInt() }
+            } else {
+                val samples = rows.sumOf { it.automatic.size + it.attempts.size }
+                lines += if (detail == Detail.EACH) samples + rows.size * 4
+                else minOf(samples + rows.size, source.period.days * (if (hourly) 24 else 1)) + rows.count { it.alert != null }
+                if (charts && samples + rows.size > 1) pages++
+            }
+        }
+        return pages + (lines + 35) / 36
+    }
+
+    internal fun snapshot(): ExportSnapshot {
+        val chosen = source.excluding(excluded)
+        val omittedMetrics = source.rows.filter { it.key in excluded }.map { it.metric }.toSet()
+        return chosen.copy(
+            waves = waves, detail = detail, symptoms = symptoms, charts = charts,
+            rises = source.rises?.takeIf { postural && Metric.HEART_RATE !in omittedMetrics }?.let {
+                it.copy(previous = if (comparison) it.previous else 0, tags = if (symptoms) it.tags else emptyMap())
+            },
+            previous = if (comparison) source.previous.filterNot { it.metric in omittedMetrics } else emptyList(),
+        )
+    }
+}
+
 @Composable
-internal fun ExportOptions(snapshot: ExportSnapshot, close: () -> Unit, next: (ExportSnapshot) -> Unit) {
+internal fun ReportEditor.ExportOptions(close: () -> Unit) {
     val context = LocalContext.current
+    val snapshot = source
     val groups = remember(snapshot) { snapshot.rows.groupBy { it.metric } }
     val categories = remember(snapshot) {
         mapOf(
@@ -162,48 +257,31 @@ internal fun ExportOptions(snapshot: ExportSnapshot, close: () -> Unit, next: (E
             R.string.events_monitoring to snapshot.rows.filter { it.attempts.isNotEmpty() },
         ).filterValues { it.isNotEmpty() && it.size < snapshot.rows.size }
     }
-    var excluded by remember { mutableStateOf(emptySet<String>()) }
-    var waves by remember { mutableStateOf(true) }
     var expanded by remember { mutableStateOf<Metric?>(null) }
-    ModalBottomSheet(
-        onDismissRequest = close,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = com.heartline.phone.ui.theme.HeartlineTheme.colors.surface,
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Text("Report contents", style = MaterialTheme.typography.titleLarge)
-            LazyColumn(Modifier.weight(1f, fill = false)) {
-                item {
-                    Text(snapshot.period.label())
-                    SelectRows("All results", snapshot.rows, excluded) { excluded = it }
-                }
-                categories.forEach { (label, rows) ->
-                    item { SelectRows(context.getString(label), rows, excluded) { excluded = it } }
-                }
-                item { HorizontalDivider() }
-                groups.forEach { (metric, group) ->
-                    item {
-                        SelectRows(context.getString(metric.label), group, excluded) { excluded = it }
-                        TextButton(onClick = { expanded = if (expanded == metric) null else metric }) {
-                            Text(if (expanded == metric) "Hide details" else "Choose entries")
-                        }
-                        if (metric == Metric.ECG && group.any { it.record != null && it.key !in excluded }) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(waves, { waves = it })
-                                Text("ECG waveforms")
-                            }
-                        }
-                    }
-                    if (expanded == metric) items(group) { row ->
-                        SelectRows(snapshot.label(context, row) + "\n" + displayInstant(row.at, snapshot.period.zone), listOf(row), excluded) { excluded = it }
-                    }
-                }
+    Column(Modifier.fillMaxWidth().padding(20.dp)) {
+        Text("Report contents", style = MaterialTheme.typography.titleLarge)
+        LazyColumn(Modifier.weight(1f)) {
+            item {
+                Text(snapshot.period.label())
+                SelectRows("All results", snapshot.rows, excluded) { excluded = it }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = close) { Text(context.getString(android.R.string.cancel)) }
-                TextButton(onClick = { next(snapshot.excluding(excluded).copy(waves = waves)) }, enabled = snapshot.rows.any { it.key !in excluded }) { Text("Continue") }
+            categories.forEach { (label, rows) ->
+                item { SelectRows(context.getString(label), rows, excluded) { excluded = it } }
+            }
+            item { HorizontalDivider() }
+            groups.forEach { (metric, group) ->
+                item {
+                    SelectRows(context.getString(metric.label), group, excluded) { excluded = it }
+                    TextButton(onClick = { expanded = if (expanded == metric) null else metric }) {
+                        Text(if (expanded == metric) "Hide details" else "Choose entries")
+                    }
+                }
+                if (expanded == metric) items(group, key = { it.key }) { row ->
+                    SelectRows(snapshot.label(context, row) + "\n" + displayInstant(row.at, snapshot.period.zone), listOf(row), excluded) { excluded = it }
+                }
             }
         }
+        Button(onClick = close, enabled = count > 0) { Text("Done · "+count) }
     }
 }
 

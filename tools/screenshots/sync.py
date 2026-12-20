@@ -110,6 +110,7 @@ PHONE = [
     ("hostory", "Hostory", "Measurements and health notifications with filters by metric and date.", [
         ("alerts_postural", "Measurements and notifications together"),
         ("history_filters", "Advanced filters"),
+        ("report_rises", "Rises after getting up in the selected period"),
         ("report_filters", "Report filters"),
         ("monitoring_history", "Daily monitoring activity"),
         ("alerts", "Notifications filter"),
@@ -138,9 +139,10 @@ PHONE = [
         ("update_failed", "The download didn't finish: try again"),
         ("update_up_to_date", "Up to date"),
         ("whats_new", "What's new after an update"),
-        ("share_sheet", "Share a result, with AI apps"),
-        ("share_sheet_compact", "Editable text on a narrow screen"),
-        ("share_sheet_no_ai", "Share a result, no AI apps installed"),
+        ("assistant_picker", "Choose an assistant for the PDF"),
+        ("share_sheet", "Create a result file"),
+        ("share_sheet_compact", "Create a result on a narrow screen"),
+        ("share_sheet_no_ai", "Create a PDF report"),
         ("diagnostics", "Help & diagnostics: export the phone's and watch's logs"),
         ("diagnostics_saved", "Logs saved as two files"),
         ("diagnostics_question", "Asked once (stable users): keep diagnostic logs?"),
@@ -386,7 +388,7 @@ def write_widgets(out: pathlib.Path):
 def write_index(out: pathlib.Path, index) -> None:
     lines = ["# Screenshots", "",
              "Every screen of the phone and watch apps, rendered by the Paparazzi and Robolectric tests. "
-             "Pick a section to see all of its screens. The phone uses AMOLED black under both system themes, the watch "
+             "Pick a section to see all of its screens. The phone is shown in light and AMOLED modes, the watch "
              "on a small and a large round screen.", "",
              "Regenerate with `./gradlew recordPaparazziDebug` and `python3 tools/screenshots/sync.py` "
              "(see [CONTRIBUTING.md](../../CONTRIBUTING.md)). Don't edit these files by hand.", ""]

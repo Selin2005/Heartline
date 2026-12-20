@@ -3,11 +3,8 @@
 
 package com.heartline.phone.ui.history
 
-import com.heartline.phone.report.explain
 import com.heartline.shared.model.interpretEcg
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Intent
+import com.heartline.shared.model.EcgNote
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -38,73 +35,46 @@ internal fun guidanceFor(summary: RecordSummary): GuidanceReason? {
 }
 
 @Composable
-internal fun Guidance(summary: RecordSummary, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
+internal fun Guidance(summary: RecordSummary, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null, onAsk: (() -> Unit)? = null) {
     val reason = guidanceFor(summary) ?: return
     val context = LocalContext.current
     val colors = HeartlineTheme.colors
-    val instruction = if (summary is RecordSummary.Ecg) {
-        interpretEcg(summary.result, summary.metrics, summary.averageBpm ?: summary.metrics?.averageBpm).explain(context.resources)
-    } else stringResource(when (reason) {
-        GuidanceReason.OXYGEN_SIGNAL -> R.string.guide_signal
-        GuidanceReason.OXYGEN_LOW -> R.string.guide_oxygen
-        GuidanceReason.PULSE_CONTEXT -> R.string.guide_heart
-        GuidanceReason.STRESS -> R.string.guide_stress
-        GuidanceReason.CUFF -> R.string.bp_wide_range
-        GuidanceReason.BP_SAFETY -> if ((summary as RecordSummary.BloodPressure).safety == com.heartline.shared.bp.BpSafety.LOW) R.string.bp_safety_low else R.string.bp_safety_high
-        GuidanceReason.ECG_CONTACT -> R.string.guide_ecg_contact
-        GuidanceReason.ECG_REVIEW -> R.string.guide_ecg
+    val instruction = stringResource(when (reason) {
+        GuidanceReason.OXYGEN_SIGNAL -> R.string.steps_signal
+        GuidanceReason.OXYGEN_LOW -> R.string.steps_oxygen
+        GuidanceReason.PULSE_CONTEXT -> R.string.steps_pulse
+        GuidanceReason.STRESS -> R.string.steps_stress
+        GuidanceReason.CUFF -> R.string.steps_cuff
+        GuidanceReason.BP_SAFETY -> if ((summary as RecordSummary.BloodPressure).safety == com.heartline.shared.bp.BpSafety.LOW) R.string.steps_low else R.string.steps_high
+        GuidanceReason.ECG_CONTACT -> R.string.steps_contact
+        GuidanceReason.ECG_REVIEW -> {
+            val ecg = summary as RecordSummary.Ecg
+            when (interpretEcg(ecg.result, ecg.metrics, ecg.averageBpm ?: ecg.metrics?.averageBpm).finding) {
+                EcgNote.FAST_REGULAR, EcgNote.RATE_ABOVE_150, EcgNote.SINUS_FAST -> R.string.steps_fast
+                EcgNote.PAUSES, EcgNote.SINUS_SLOW -> R.string.steps_slow
+                EcgNote.NOISY_RHYTHM -> R.string.steps_contact
+                else -> R.string.steps_ecg
+            }
+        }
     })
-    val value = summary.displayValue(context.resources, false)
-    val prompt = stringResource(R.string.guide_prompt, value, instruction) +
-        if (summary is RecordSummary.Ecg && summary.metrics != null) "\n" + stringResource(com.heartline.datalayer.R.string.ecg_quality_score, requireNotNull(summary.metrics).qualityScore) else ""
-    var open by remember(summary) { mutableStateOf(false) }
+    var open by androidx.compose.runtime.saveable.rememberSaveable(summary) { mutableStateOf(false) }
     Column(modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (reason == GuidanceReason.OXYGEN_LOW) Text(instruction, color = colors.statusWarn)
+        if (reason == GuidanceReason.OXYGEN_LOW) Text(stringResource(R.string.guide_oxygen), color = colors.statusWarn)
         TonalPillButton(stringResource(R.string.guide_title), { open = true }, color = colors.statusWarn)
     }
     if (!open) return
-    var draft by remember(prompt) { mutableStateOf(prompt) }
-    var editing by remember { mutableStateOf(false) }
-    var copied by remember { mutableStateOf(false) }
-    var unavailable by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { open = false },
-        title = { Text(stringResource(if (editing) R.string.guide_ai else R.string.guide_title)) },
+        title = { Text(stringResource(R.string.guide_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (editing) {
-                    Text(stringResource(R.string.guide_privacy))
-                    OutlinedTextField(draft, { draft = it; copied = false }, label = { Text(stringResource(R.string.guide_question)) })
-                    TextButton(onClick = {
-                        val clip = ClipData.newPlainText("Heartline", draft)
-                        if (android.os.Build.VERSION.SDK_INT >= 33) clip.description.extras = android.os.PersistableBundle().apply {
-                            putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
-                        }
-                        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-                        copied = true
-                    }, enabled = draft.isNotBlank()) { Text(stringResource(if (copied) R.string.guide_copied else R.string.guide_copy)) }
-                    if (unavailable) Text(stringResource(R.string.guide_unavailable))
-                } else {
-                    Text(value, style = MaterialTheme.typography.titleLarge)
-                    Text(instruction)
-                    if (reason != GuidanceReason.STRESS) Text(stringResource(R.string.guide_safety))
-                    onRetry?.let { retry ->
-                        TonalPillButton(stringResource(R.string.measure_again), { open = false; retry() })
-                    }
-                    TonalPillButton(stringResource(R.string.guide_ai), { editing = true }, color = colors.bp)
-                }
+                Text(summary.displayValue(context.resources, false), style = MaterialTheme.typography.titleLarge)
+                Text(instruction)
+                if (reason != GuidanceReason.STRESS) Text(stringResource(R.string.guide_safety), color = colors.statusAlert)
+                onRetry?.let { retry -> OutlinedButton(onClick = { open = false; retry() }) { Text(stringResource(R.string.measure_again)) } }
+                onAsk?.let { ask -> Button(onClick = ask) { Text(stringResource(R.string.guide_ai)) } }
             }
         },
-        confirmButton = {
-            if (editing) TextButton(enabled = draft.isNotBlank(), onClick = {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, draft)
-                try {
-                    context.startActivity(Intent.createChooser(send, context.getString(R.string.guide_choose)))
-                } catch (_: android.content.ActivityNotFoundException) {
-                    unavailable = true
-                }
-            }) { Text(stringResource(R.string.guide_choose)) }
-        },
-        dismissButton = { TextButton(onClick = { if (editing) editing = false else open = false }) { Text(stringResource(R.string.action_done)) } },
+        confirmButton = { FilledTonalButton(onClick = { open = false }) { Text(stringResource(R.string.action_done)) } },
     )
 }

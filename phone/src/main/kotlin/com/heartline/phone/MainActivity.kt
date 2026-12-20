@@ -20,9 +20,8 @@ import com.heartline.shared.AppInfo
 import org.koin.androidx.compose.koinViewModel
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
+import com.heartline.phone.ui.theme.AppTheme
 import com.heartline.phone.ui.HeartlineApp
-import com.heartline.phone.ui.theme.HeartlineTheme
 
 class MainActivity : ComponentActivity() {
     /** heartline://phone/<route> from the watch or a notification; consumed once navigated. */
@@ -51,10 +50,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), androidx.activity.SystemBarStyle.dark(android.graphics.Color.BLACK))
         deepLink = if (savedInstanceState == null) linkOf(intent) else savedInstanceState.getString(PENDING_LINK)
         setContent {
-            HeartlineTheme {
+            AppTheme {
                 val onboarding: OnboardingViewModel = koinViewModel()
                 val onboarded by onboarding.onboarded.collectAsStateWithLifecycle()
                 val acceptedTerms by onboarding.acceptedTerms.collectAsStateWithLifecycle()

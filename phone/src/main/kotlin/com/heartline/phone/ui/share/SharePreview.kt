@@ -4,6 +4,16 @@
 package com.heartline.phone.ui.share
 
 import android.graphics.Bitmap
+import androidx.compose.material3.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.runtime.remember
@@ -22,17 +32,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -47,8 +54,6 @@ import com.heartline.phone.share.AiTarget
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import com.heartline.phone.ui.theme.HeartlineTheme
 import kotlinx.coroutines.CancellationException
@@ -90,95 +95,136 @@ internal fun SharePreview(
     onSave: () -> Unit,
     onShare: () -> Unit,
     onAi: (AiTarget) -> Unit,
+    direct: Boolean = false,
+    attachDefault: Boolean = true,
 ) {
     val colors = HeartlineTheme.colors
-    var index by rememberSaveable(report.file.path) { mutableIntStateOf(0) }
-    val raw = report.mime !in setOf("text/plain", "image/png", "application/pdf")
-    val current by produceState<Page?>(null, report, index) {
-        value = null
-        value = if (report.mime == "text/plain") {
-            Page(text = report.summary)
-        } else {
-            try {
-                withContext(Dispatchers.IO) { report.page(index) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                Page(pages = 0)
+    var assistant by rememberSaveable(report.file.path) { mutableStateOf(direct) }
+    var consent by rememberSaveable { mutableStateOf(attachDefault) }
+    if (assistant) {
+        if (!androidx.compose.ui.platform.LocalInspectionMode.current) androidx.activity.compose.BackHandler { assistant = false }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            FilledTonalButton(onClick = { assistant = false }) { Text(stringResource(R.string.review_title)) }
+            Text(report.file.name, color = colors.onSurfaceVariant)
+            if (!attachDefault) Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(consent, { consent = it })
+                Text(stringResource(R.string.allow_pdf))
+            }
+            if (consent) {
+                if (targets.isEmpty()) Text(stringResource(R.string.ai_no_pdf))
+                AssistantTargets(targets, onAi)
+                OutlinedButton(onClick = onShare) { Text(stringResource(R.string.ai_other)) }
             }
         }
+        return
     }
-    Column(
-        Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text(stringResource(R.string.review_title), style = MaterialTheme.typography.titleLarge, color = colors.onBackground)
-        Text(report.file.name, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-        TextButton(onClick = onEdit) { Text(stringResource(R.string.review_back)) }
-        val page = current
-        if (page == null) {
-            LinearProgressIndicator()
-            return@Column
-        }
-        if (page.pages == 0) {
-            Text(stringResource(R.string.review_error), color = colors.statusAlert)
-            return@Column
-        }
-        if (raw) {
-            Text(stringResource(R.string.review_raw_hint), color = colors.onBackground)
-            Text(stringResource(R.string.review_raw_sample), style = MaterialTheme.typography.titleMedium, color = colors.onBackground)
-        }
-        page.image?.let { bitmap ->
-            var scale by remember(bitmap) { mutableFloatStateOf(1f) }
-            var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
-            var size by remember { mutableStateOf(IntSize.Zero) }
-            val transform = rememberTransformableState { zoom, pan, _ ->
-                scale = (scale * zoom).coerceIn(1f, 5f)
-                val x = size.width * (scale - 1f) / 2f
-                val y = size.height * (scale - 1f) / 2f
-                offset = Offset((offset.x + pan.x).coerceIn(-x, x), (offset.y + pan.y).coerceIn(-y, y))
-            }
-            Image(
-                bitmap.asImageBitmap(),
-                contentDescription = report.summary,
-                modifier = Modifier.fillMaxWidth().clipToBounds().onSizeChanged { size = it }
-                    .transformable(transform, canPan = { scale > 1f })
-                    .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
-                contentScale = ContentScale.FillWidth,
-            )
-        }
-        if (page.pages > 1) {
-            Text(stringResource(R.string.review_page, index + 1, page.pages), color = colors.onBackground)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { index-- }, enabled = index > 0) { Text(stringResource(R.string.review_previous)) }
-                TextButton(onClick = { index++ }, enabled = index + 1 < page.pages) { Text(stringResource(R.string.review_next)) }
-            }
-        }
-        if (page.text.isNotEmpty()) {
-            page.text.chunked(2_000).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onBackground) }
-        }
-        if (report.mime == "text/plain") {
-            val context = androidx.compose.ui.platform.LocalContext.current
-            var copied by remember(report) { mutableStateOf(false) }
-            TextButton(onClick = {
-                val clip = android.content.ClipData.newPlainText(report.file.name, report.summary)
-                if (android.os.Build.VERSION.SDK_INT >= 33) clip.description.extras = android.os.PersistableBundle().apply {
-                    putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+    val raw = report.mime !in setOf("image/png", "application/pdf")
+    val pages by produceState(0, report) {
+        value = try {
+            if (report.mime != "application/pdf") 1 else withContext(Dispatchers.IO) {
+                ParcelFileDescriptor.open(report.file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                    PdfRenderer(fd).use { it.pageCount }
                 }
-                context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
-                copied = true
-            }) { Text(stringResource(if (copied) R.string.guide_copied else R.string.guide_copy)) }
-        }
-        HorizontalDivider(color = colors.divider)
-        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = onSave, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.share_save), color = colors.onSurfaceVariant)
             }
-            TextButton(onClick = onShare, modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(Icons.Rounded.Share, null, Modifier.size(18.dp), tint = colors.onBackground)
-                Text(stringResource(R.string.share_send), Modifier.padding(start = 8.dp), color = colors.onBackground)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) { -1 }
+    }
+    val scope = rememberCoroutineScope()
+    val reduced = com.heartline.phone.ui.theme.LocalReduceMotion.current
+    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!direct) FilledTonalButton(onClick = onEdit) { Text(stringResource(R.string.review_back)) }
+            Text(report.file.name, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis)
+        }
+        if (pages <= 0) {
+            if (pages < 0) Text(stringResource(R.string.review_error)) else LinearProgressIndicator()
+            return@Column
+        }
+        val pager = rememberPagerState { pages }
+        val ready = remember(report) { androidx.compose.runtime.mutableStateMapOf<Int, Boolean>() }
+        HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1, pageSpacing = 8.dp) { index ->
+            val current by produceState<Page?>(null, report, index) {
+                value = try {
+                    withContext(Dispatchers.IO) { report.page(index) }.also { ready[index] = true }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) { ready[index] = false; Page(pages = 0) }
+            }
+            val page = current
+            if (page == null) {
+                LinearProgressIndicator()
+            } else if (page.pages == 0) {
+                Text(stringResource(R.string.review_error))
+            } else if (raw) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.review_raw_hint), color = colors.statusWarn)
+                    Text(stringResource(R.string.review_raw_sample), style = MaterialTheme.typography.titleMedium)
+                    Text(page.text)
+                }
+            } else {
+                page.image?.let { bitmap ->
+                    var scale by remember(bitmap) { mutableFloatStateOf(1f) }
+                    var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
+                    var size by remember { mutableStateOf(IntSize.Zero) }
+                    val transform = rememberTransformableState { zoom, pan, _ ->
+                        scale = (scale * zoom).coerceIn(1f, 5f)
+                        val x = size.width * (scale - 1f) / 2f
+                        val y = size.height * (scale - 1f) / 2f
+                        offset = Offset((offset.x + pan.x).coerceIn(-x, x), (offset.y + pan.y).coerceIn(-y, y))
+                    }
+                    Image(
+                        bitmap.asImageBitmap(),
+                        contentDescription = report.summary,
+                        modifier = Modifier.fillMaxSize().clipToBounds()
+                            .pointerInput(bitmap) {
+                                detectTapGestures(onDoubleTap = {
+                                    scale = if (scale > 1f) 1f else 2f
+                                    offset = Offset.Zero
+                                })
+                            }.onSizeChanged { size = it }
+                            .transformable(transform, canPan = { scale > 1f })
+                            .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+                        contentScale = ContentScale.Fit,
+                    )
+                }
             }
         }
-        AssistantTargets(targets, onAi)
+        if (pages > 1) {
+            var jump by rememberSaveable { mutableStateOf(false) }
+            val index = pager.currentPage
+            fun go(to: Int) {
+                scope.launch {
+                    if (reduced || kotlin.math.abs(to-index) > 1) pager.scrollToPage(to) else pager.animateScrollToPage(to)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+                IconButton(onClick = { go(index-1) }, enabled = index > 0) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.review_previous))
+                }
+                OutlinedButton(onClick = { jump = true }) { Text(stringResource(R.string.review_page, index + 1, pages)) }
+                IconButton(onClick = { go(index+1) }, enabled = index+1 < pages) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.review_next))
+                }
+            }
+            if (jump) {
+                var number by rememberSaveable { mutableStateOf("") }
+                val next = number.toIntOrNull() ?: 0
+                AlertDialog(onDismissRequest = { jump = false }, text = {
+                    OutlinedTextField(number, { number = it.filter(Char::isDigit) }, label = { Text("1–"+pages) }, singleLine = true)
+                }, confirmButton = {
+                    Button(enabled = next in 1..pages, onClick = { jump = false; go(next-1) }) { Text(stringResource(android.R.string.ok)) }
+                })
+            }
+        }
+        val enabled = ready[pager.currentPage] == true
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilledTonalButton(onClick = onSave, enabled = enabled) { Text(stringResource(R.string.share_save)) }
+            if (report.aiText.isNotBlank()) OutlinedButton(onClick = { assistant = true }, enabled = enabled) { Text(stringResource(R.string.result_ai)) }
+            Button(onClick = onShare, enabled = enabled) {
+                Icon(Icons.Rounded.Share, null, Modifier.size(18.dp))
+                Text(stringResource(R.string.share_send), Modifier.padding(start = 6.dp))
+            }
+        }
     }
 }

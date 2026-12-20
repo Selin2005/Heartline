@@ -1,0 +1,34 @@
+<resources>
+    <string name="appearance_title">Appearance</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_black">AMOLED</string>
+    <string name="motion_reduce">Reduce motion</string>
+    <string name="custom_dates">Custom range</string>
+    <string name="custom_hours">Choose hours</string>
+    <string name="start_time">From (HH:mm)</string>
+    <string name="end_time">Until (HH:mm)</string>
+    <string name="create_report">Create report</string>
+    <string name="create_file">Create</string>
+    <string name="report_contents">Report contents</string>
+    <string name="ai_other">More apps</string>
+    <string name="ai_no_pdf">No supported assistant accepts PDFs here. Choose another app that can open the report.</string>
+    <string name="question_change">Edit question</string>
+    <string name="allow_pdf">Attach this PDF for this request</string>
+    <string name="steps_signal">Warm your hand and dry the sensor. Move the band just above the wrist bone and support your forearm on a table. Stay still until the check finishes.</string>
+    <string name="steps_oxygen">Sit upright and rest. If available, check with a fingertip oximeter on a warm, still finger. Seek prompt medical advice for a persistent low result or new breathlessness.</string>
+    <string name="steps_pulse">Pause activity and rest for five minutes. Count your pulse for a full minute and note any uneven beats. If it stays unusual at rest or you feel unwell, seek medical advice.</string>
+    <string name="steps_stress">Take a quiet break. Relax your jaw and shoulders, then breathe comfortably with a gentle, longer exhale. Note what was happening before the reading and check again after resting.</string>
+    <string name="steps_cuff">Use a correctly sized upper-arm cuff on bare skin. Rest for five minutes with your feet flat and arm supported at heart level. Take two readings one minute apart and save both.</string>
+    <string name="steps_low">If lightheaded, lie down somewhere safe. Avoid driving or standing suddenly. When safe, confirm with an upper-arm cuff and note whether symptoms began after standing. Seek prompt help if symptoms persist.</string>
+    <string name="steps_high">Stop exertion. If you feel well, confirm promptly with an upper-arm cuff while seated. If the result remains very high, seek urgent medical advice. Do not adjust medication based on the watch.</string>
+    <string name="steps_contact">Dry your wrist and clean the back of the watch. Rest both forearms on a table and touch the electrode lightly without pressing. Avoid talking during the recording.</string>
+    <string name="steps_fast">Note whether you had just exercised or used caffeine. Rest quietly and record again if you feel well. If the fast rate persists at rest, seek prompt medical advice.</string>
+    <string name="steps_slow">Sit somewhere safe and note dizziness, weakness or missed beats. Save the trace and seek prompt medical advice if this is new, recurrent or accompanied by symptoms.</string>
+    <string name="steps_ecg">Add any symptoms and their start time to this recording. Keep the original trace for comparison and share it with a clinician if the finding is new or keeps returning.</string>
+    <string name="report_details">Measurement details</string>
+    <string name="report_minute">1 minute · %1$d–%2$d bpm</string>
+    <string name="report_manual_count">Manual measurements · %1$d</string>
+    <string name="report_automatic_count">Automatic readings · %1$d</string>
+    <string name="report_estimate">About %1$d pages</string>
+</resources>

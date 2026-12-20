@@ -5,11 +5,17 @@ package com.heartline.phone.ui.share
 
 import androidx.compose.ui.graphics.toArgb
 import android.app.Activity
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material3.Surface
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.heartline.phone.ui.history.summaryPdf
 import kotlinx.coroutines.CancellationException
@@ -20,7 +26,6 @@ import androidx.annotation.StringRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +75,8 @@ data class ShareRequest(
     val subtitle: String = "",
     val metric: com.heartline.shared.model.Metric? = com.heartline.shared.model.Metric.entries.find { it.name == kind },
     val trend: ExportTrend? = null,
+    val editor: com.heartline.phone.ui.history.ReportEditor? = null,
+    val askDirectly: Boolean = false,
 ) {
     internal val preferenceKey get() = if (kind == "AfterGettingUp") kind else metric?.name ?: kind
 }
@@ -94,14 +101,21 @@ class ShareViewModel(private val settings: SettingsRepository, profiles: Profile
         request = value
     }
 
+    // A receiving app can still be reading the granted URI after the chooser returns.
+    private var handedOff = false
+
+    internal fun shared() {
+        handedOff = true
+    }
+
     internal fun edit() {
-        preview?.file?.delete()
+        if (!handedOff) preview?.file?.delete()
+        handedOff = false
         preview = null
     }
 
-    internal fun close(sent: Boolean = false) {
-        if (!sent) edit()
-        preview = null
+    internal fun close() {
+        edit()
         request = null
     }
 
@@ -119,17 +133,11 @@ class ShareViewModel(private val settings: SettingsRepository, profiles: Profile
                     val raw = format.raw
                     val age = subject?.age()?.let { context.resources.getQuantityString(R.plurals.profile_age, it, it) }
                     val identity = listOfNotNull(person, age).joinToString(", ").ifBlank { null }
-                    val edited = choice.editedText?.takeIf { format.extension == "txt" }
-                    val summary = if (raw) "" else edited ?: req.text("", identity).trim()
-                    val aiText = when {
-                        raw || !req.allowAi -> ""
-                        choice.assistant -> summary
-                        edited != null -> "$prompt\n\n$summary"
-                        else -> req.text(prompt, identity).trim()
-                    }
+                    val summary = if (raw) "" else req.text("", identity).trim()
+                    val aiText = if (format.extension == "pdf" && req.allowAi) prompt else ""
                     // A previous URI grant must never confer access to a later file with the same name.
                     val unique = "${UUID.randomUUID()}.${format.extension}"
-                    val temp = if (edited != null) textFile(context, unique, summary) else format.build(unique, person, subject)
+                    val temp = format.build(unique, person, subject)
                     if (temp.length() == 0L || (format.extension == "json" && temp.length() == 2L && temp.readText() == "{}")) {
                         temp.delete()
                         throw NoData()
@@ -141,7 +149,7 @@ class ShareViewModel(private val settings: SettingsRepository, profiles: Profile
                     } finally {
                         temp.delete()
                     }
-                    if (!raw && !choice.assistant) context.getSharedPreferences("share_formats", Context.MODE_PRIVATE)
+                    if (!raw && !req.askDirectly) context.getSharedPreferences("share_formats", Context.MODE_PRIVATE)
                         .edit().putString(req.preferenceKey, format.extension).apply()
                     PreparedReport(file, format.mime, summary, aiText)
                 }
@@ -166,7 +174,6 @@ class ShareViewModel(private val settings: SettingsRepository, profiles: Profile
                         output.use { check(input.copyTo(it) == file.length()) }
                     }
                 }
-                file.delete()
                 close()
                 context.feedback(R.string.share_saved)
             } catch (e: CancellationException) {
@@ -184,32 +191,15 @@ class ShareViewModel(private val settings: SettingsRepository, profiles: Profile
 
 private fun Context.feedback(@StringRes message: Int) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
-private val ShareFormat.raw get() = extension !in setOf("pdf", "png", "txt")
+private val ShareFormat.raw get() = extension !in setOf("pdf", "png")
 
 internal data class PreparedReport(val file: File, val mime: String, val summary: String, val aiText: String) {
-    fun attachTo(target: AiTarget, attach: Boolean) = attach && target.accepts(mime)
-
     fun intent(context: Context): Intent {
         val intent = Intent(Intent.ACTION_SEND).setType(mime)
-        if (mime == "text/plain" && summary.length < 100_000) {
-            intent.putExtra(Intent.EXTRA_TEXT, summary)
-        } else {
-            val uri = AiShare.uriFor(context, file)
-            intent.putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            intent.clipData = android.content.ClipData.newRawUri(file.name, uri)
-        }
+        val uri = AiShare.uriFor(context, file)
+        intent.putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        intent.clipData = android.content.ClipData.newRawUri(file.name, uri)
         return Intent.createChooser(intent, context.getString(R.string.share_via))
-    }
-}
-
-private fun textFile(context: Context, filename: String, text: String): File {
-    val file = File(File(context.cacheDir, "reports").apply { mkdirs() }, filename)
-    try {
-        file.writeText(text)
-        return file
-    } catch (failure: Exception) {
-        file.delete()
-        throw failure
     }
 }
 
@@ -219,8 +209,9 @@ internal fun List<ShareFormat>.preferredIndex(extension: String?) =
 /** Put human-readable formats first. Sensitive machine exports are always separately labelled. */
 internal fun ShareRequest.options(context: Context, accent: Int = android.graphics.Color.WHITE): List<ShareFormat> {
     if (!allowAi) return formats
-    val offered = formats.toMutableList()
+    val offered = formats.filterNot { it.extension == "txt" }.toMutableList()
     if (offered.none { it.extension == "pdf" }) offered.add(0, summaryPdf(context, title, text("", null).trim(), trend))
+    if (kind == "Overview" || kind == "AfterGettingUp") return offered.filter { it.extension == "pdf" }
     fun body(name: String?, profile: UserProfile?): String {
         val age = profile?.age()?.let { context.resources.getQuantityString(R.plurals.profile_age, it, it) }
         return text("", listOfNotNull(name, age).joinToString(", ").ifBlank { null }).trim()
@@ -236,11 +227,6 @@ internal fun ShareRequest.options(context: Context, accent: Int = android.graphi
                 }
                 resultImage(file, title, imageText, accent, trend)
             }
-        }
-    }
-    if (offered.none { it.extension == "txt" }) {
-        offered += ShareFormat("txt", "text/plain", R.string.review_text) { filename, name, profile ->
-            textFile(context, filename, body(name, profile))
         }
     }
     return offered.sortedBy { it.raw }
@@ -282,81 +268,97 @@ fun rememberShareSheet(vm: ShareViewModel = koinViewModel()): (ShareRequest) -> 
         val preview = vm.preview
         val person = profile?.reportName(prefs.reportName)
         var pendingAi by remember { mutableStateOf<AiTarget?>(null) }
-        val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !vm.busy })
         val optionsState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-        ModalBottomSheet(
-            onDismissRequest = { if (!vm.busy && pendingPath == null) vm.close() },
-            sheetState = state,
-            containerColor = androidx.compose.ui.graphics.Color(0xFF101010),
-            contentColor = colors.onBackground,
-        ) {
-            when {
-                vm.busy -> LinearProgressIndicator()
-                preview == null -> optionsState.SaveableStateProvider("options") {
-                    ShareSheetContent(
-                        title = request.title,
-                        subtitle = request.subtitle,
-                        accent = accent,
-                        initialFormat = preferred,
-                        overview = request.kind == "Overview",
-                        draft = if (!request.allowAi) null else { ai, identity ->
-                            request.text(if (ai) ResultSummary.prompt(app.resources, prefs.prompt) else "", identity).trim()
-                        },
-                        defaultName = FileNames.default(request.kind, null, vm.started),
-                        personalName = FileNames.default(request.kind, person, vm.started),
-                        person = person,
-                        age = profile?.age(),
-                        formats = formats.map { FormatOption(context.getString(it.label), it.extension, it.raw) },
-                        onReview = { vm.prepare(app, it, formats[it.index]) },
-                    )
-                }
-                else -> {
-                    val targets = remember(preview, prefs.attachPdf) {
-                        if (preview.aiText.isBlank() || preview.aiText.length > 100_000) emptyList()
-                        else AiShare.available(context).filter { it.acceptsText || preview.attachTo(it, prefs.attachPdf) }
-                    }
-                    SharePreview(
-                        report = preview,
-                        targets = targets,
-                        onEdit = { vm.edit() },
-                        onSave = saveAction@{
-                            if (pendingPath != null || vm.busy || vm.preview !== preview) return@saveAction
-                            launch {
-                                pendingPath = preview.file.absolutePath
-                                save.launch(
-                                    Intent(Intent.ACTION_CREATE_DOCUMENT)
-                                        .addCategory(Intent.CATEGORY_OPENABLE)
-                                        .setType(preview.mime)
-                                        .putExtra(Intent.EXTRA_TITLE, preview.file.name),
+        var direct by rememberSaveable { mutableStateOf(request.askDirectly) }
+        androidx.compose.runtime.LaunchedEffect(request) {
+            if (direct && preview == null && !vm.busy) {
+                direct = false
+                val pdf = formats.first { it.extension == "pdf" }
+                vm.prepare(app, ShareSelection(0, FileNames.default(request.kind, null, vm.started), false, false), pdf)
+            }
+        }
+        fun back() {
+            if (!vm.busy && pendingPath == null) {
+                if (preview == null || request.askDirectly) vm.close() else vm.edit()
+            }
+        }
+        Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                if (preview == null) Spacer(Modifier.fillMaxWidth().fillMaxHeight(0.22f).align(androidx.compose.ui.Alignment.TopCenter).clickable(onClick = ::back))
+                Surface(
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(if (preview == null) 0.78f else 1f),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(if (preview == null) 26.dp else 0.dp),
+                    color = colors.surface,
+                    contentColor = colors.onBackground,
+                ) {
+                    when {
+                        vm.busy || direct -> Box(contentAlignment = androidx.compose.ui.Alignment.Center) { LinearProgressIndicator() }
+                        preview == null -> optionsState.SaveableStateProvider("options") {
+                            ShareSheetContent(
+                                title = request.title,
+                                subtitle = request.subtitle,
+                                accent = accent,
+                                initialFormat = preferred,
+                                editor = request.editor,
+                                defaultName = FileNames.default(request.kind, null, vm.started),
+                                personalName = FileNames.default(request.kind, person, vm.started),
+                                person = person,
+                                age = profile?.age(),
+                                formats = formats.map { FormatOption(context.getString(it.label), it.extension, it.raw) },
+                                onReview = { vm.prepare(app, it, formats[it.index]) },
+                            )
+                        }
+                        else -> {
+                            val targets = remember(preview, prefs.attachPdf) {
+                                if (preview.aiText.isBlank() || preview.aiText.length > 100_000) emptyList()
+                                else AiShare.available(context).filter { it.acceptsPdf }
+                            }
+                            SharePreview(
+                                report = preview,
+                                targets = targets,
+                                onEdit = ::back,
+                                direct = request.askDirectly,
+                                attachDefault = prefs.attachPdf,
+                                onSave = saveAction@{
+                                    if (pendingPath != null || vm.busy || vm.preview !== preview) return@saveAction
+                                    launch {
+                                        pendingPath = preview.file.absolutePath
+                                        save.launch(
+                                            Intent(Intent.ACTION_CREATE_DOCUMENT)
+                                                .addCategory(Intent.CATEGORY_OPENABLE)
+                                                .setType(preview.mime)
+                                                .putExtra(Intent.EXTRA_TITLE, preview.file.name),
+                                        )
+                                    }
+                                },
+                                onShare = shareAction@{
+                                    if (pendingPath != null || vm.busy || vm.preview !== preview) return@shareAction
+                                    launch {
+                                        context.startActivity(preview.intent(context))
+                                        vm.shared()
+                                    }
+                                },
+                                onAi = { pendingAi = it },
+                            )
+                            pendingAi?.let { target ->
+                                val attached = target.acceptsPdf
+                                AiConsentDialog(
+                                    target.label,
+                                    preview.aiText,
+                                    attached,
+                                    onConfirm = confirm@{ message ->
+                                        if (pendingAi == null || vm.busy || vm.preview !== preview) return@confirm
+                                        pendingAi = null
+                                        launch {
+                                            val file = preview.file.takeIf { attached }
+                                            context.startActivity(AiShare.intent(context, target, message, file, preview.mime))
+                                            vm.shared()
+                                        }
+                                    },
+                                    onDismiss = { pendingAi = null },
                                 )
                             }
-                        },
-                        onShare = shareAction@{
-                            if (pendingPath != null || vm.busy || vm.preview !== preview) return@shareAction
-                            launch {
-                                context.startActivity(preview.intent(context))
-                                vm.close(sent = true)
-                            }
-                        },
-                        onAi = { pendingAi = it },
-                    )
-                    pendingAi?.let { target ->
-                        val attached = preview.attachTo(target, prefs.attachPdf)
-                        AiConsentDialog(
-                            target.label,
-                            preview.aiText,
-                            attached,
-                            onConfirm = confirm@{ message ->
-                                if (pendingAi == null || vm.busy || vm.preview !== preview) return@confirm
-                                pendingAi = null
-                                launch {
-                                    val file = preview.file.takeIf { attached }
-                                    context.startActivity(AiShare.intent(context, target, message, file, preview.mime))
-                                    vm.close(sent = attached)
-                                }
-                            },
-                            onDismiss = { pendingAi = null },
-                        )
+                        }
                     }
                 }
             }

@@ -30,7 +30,7 @@ import com.heartline.shared.report.EcgStripLayout
 import org.junit.Rule
 import org.junit.Test
 
-/** The PDF page drawn at 2x (A4 landscape) so the printed report can be reviewed visually. */
+/** The PDF page drawn at 2x (A4 portrait) so the printed report can be reviewed visually. */
 class ReportScreenshotTest {
     @get:Rule
     val paparazzi = Paparazzi(
@@ -40,7 +40,7 @@ class ReportScreenshotTest {
             density = Density.XHIGH,
             xdpi = 320,
             ydpi = 320,
-            orientation = ScreenOrientation.LANDSCAPE,
+            orientation = ScreenOrientation.PORTRAIT,
         ),
         maxPercentDifference = 0.1,
     )

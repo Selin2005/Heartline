@@ -105,7 +105,7 @@ class PhoneScreenshotTest(private val theme: String) {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * fontScale),
             ) {
-                HeartlineTheme { content() }
+                HeartlineTheme(darkTheme = dark) { content() }
             }
         }
     }
@@ -384,7 +384,7 @@ class PhoneScreenshotTest(private val theme: String) {
         SettingsScreen(
             com.heartline.shared.hr.MonitorSettings(dailyReminder = true),
             watchConnected = true,
-            listState = rememberLazyListState(initialFirstVisibleItemIndex = 3),
+            initialPage = com.heartline.phone.ui.settings.SettingsPage.MONITORING,
             heartLimits = SampleData.heartLimits,
             vitalsLimits = SampleData.vitalsLimits,
         )
@@ -394,7 +394,7 @@ class PhoneScreenshotTest(private val theme: String) {
         SettingsScreen(
             com.heartline.shared.hr.MonitorSettings().withMonitoring(false),
             watchConnected = true,
-            listState = rememberLazyListState(initialFirstVisibleItemIndex = 3),
+            initialPage = com.heartline.phone.ui.settings.SettingsPage.MONITORING,
         )
     }
 
@@ -411,11 +411,11 @@ class PhoneScreenshotTest(private val theme: String) {
     }
 
     @Test fun settingsSharing() = shot("settings_sharing") {
-        SettingsScreen(watchConnected = true, listState = rememberLazyListState(initialFirstVisibleItemIndex = 7))
+        SettingsScreen(watchConnected = true, initialPage = com.heartline.phone.ui.settings.SettingsPage.SHARING)
     }
 
     @Test fun settingsHelp() = shot("settings_help") {
-        SettingsScreen(watchConnected = true, listState = rememberLazyListState(initialFirstVisibleItemIndex = 12))
+        SettingsScreen(watchConnected = true, initialPage = com.heartline.phone.ui.settings.SettingsPage.HELP)
     }
 
     @Test fun onboarding() = shot("onboarding") { OnboardingScreen() }
@@ -505,7 +505,6 @@ class PhoneScreenshotTest(private val theme: String) {
                 title = "ECG",
                 subtitle = "Sep 24, 2026 · 9:41 AM · Inconclusive",
                 accent = HeartlineTheme.colors.ecg,
-                draft = { _, _ -> "104 bpm" },
                 defaultName = "Heartline_ECG_2026-09-24_09-41",
                 person = "Sara Karimi",
                 personalName = "Heartline_ECG_Sara-Karimi_2026-09-24_09-41",
@@ -513,7 +512,6 @@ class PhoneScreenshotTest(private val theme: String) {
                 formats = listOf(
                     com.heartline.phone.ui.share.FormatOption("PDF", "pdf"),
                     com.heartline.phone.ui.share.FormatOption("Image", "png"),
-                    com.heartline.phone.ui.share.FormatOption("Text", "txt"),
                 ),
                 onReview = {},
             )
@@ -530,29 +528,52 @@ class PhoneScreenshotTest(private val theme: String) {
                 formats = listOf(
                     com.heartline.phone.ui.share.FormatOption("PDF", "pdf"),
                     com.heartline.phone.ui.share.FormatOption("Image", "png"),
-                    com.heartline.phone.ui.share.FormatOption("Text", "txt"),
                 ),
-                initialFormat = 2,
-                draft = { _, _ -> "Blood oxygen · 97%\nPulse · 65 bpm" },
                 onReview = {},
             )
         }
     }
 
+    @Test fun assistantPicker() = shot("assistant_picker") {
+        Box(Modifier.fillMaxSize().background(HeartlineTheme.colors.surface)) {
+            com.heartline.phone.ui.share.SharePreview(
+                com.heartline.phone.ui.share.PreparedReport(java.io.File("Heartline_ECG.pdf"), "application/pdf", "", "Explain this recording"),
+                targets = listOf(
+                    com.heartline.phone.share.AiTarget("com.openai.chatgpt", "ChatGPT", null, true),
+                    com.heartline.phone.share.AiTarget("com.anthropic.claude", "Claude", null, true),
+                    com.heartline.phone.share.AiTarget("com.google.android.apps.bard", "Gemini", null, true),
+                ),
+                onEdit = {}, onSave = {}, onShare = {}, onAi = {}, direct = true,
+            )
+        }
+    }
+
+    @Test fun reportRises() = shot("report_rises") {
+        val day = LocalDate.of(2026, 9, 24)
+        val now = Period(day, 1, ZoneOffset.UTC)
+        val samples = listOf(com.heartline.phone.data.HrMinuteEntity(now.from+3600000, 76, 62, 108, null, false))
+        val report = ReportInputs(Timeline(minutes = samples)).buildReport(
+            androidx.compose.ui.platform.LocalContext.current.resources, now, Metric.HEART_RATE, emptyList(), false,
+        )
+        val events = listOf(com.heartline.shared.pots.OrthostaticEvent(now.from+3600000, 62, 108))
+        ReportsScreen(DateFilter(1, day), now, Metric.HEART_RATE, report, false, {}, {}, {}, {}, {}, {}, null,
+            rises = com.heartline.phone.ui.history.Rises(events, emptyMap(), 0))
+    }
+
     @Test fun shareSheetNoAi() = shot("share_sheet_no_ai") {
         Box(Modifier.background(HeartlineTheme.colors.surface).padding(top = 24.dp)) {
-            com.heartline.phone.ui.share.SharePreview(
-                com.heartline.phone.ui.share.PreparedReport(
-                    java.io.File("Heartline_HeartRate.txt"),
-                    "text/plain",
-                    "Heart rate · Sep 24, 2026 · UTC\n09:00–09:30 · 56–81 bpm",
-                    "",
+            com.heartline.phone.ui.share.ShareSheetContent(
+                editor = com.heartline.phone.ui.history.ReportEditor(
+                    com.heartline.phone.ui.history.ExportSnapshot(
+                        Period(LocalDate.of(2026, 9, 24), 7, ZoneOffset.UTC),
+                        listOf(com.heartline.phone.ui.history.TimelineEntry(Metric.HEART_RATE, 0L)), false,
+                    ), null,
                 ),
-                targets = emptyList(),
-                onEdit = {},
-                onSave = {},
-                onShare = {},
-                onAi = {},
+                title = "Health report",
+                subtitle = "Sep 18 – Sep 24, 2026",
+                defaultName = "Heartline_Report",
+                formats = listOf(com.heartline.phone.ui.share.FormatOption("PDF", "pdf")),
+                onReview = {},
             )
         }
     }
