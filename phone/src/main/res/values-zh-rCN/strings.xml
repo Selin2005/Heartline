@@ -699,7 +699,6 @@
     <string name="period_day">日</string>
     <string name="period_week">周</string>
     <string name="period_month">月</string>
-    <string name="ai_default_prompt">请用通俗的语言解释我手表上的这些心脏测量数据。它们说明了什么？有没有什么是我应该咨询医生的？这不是诊断。</string>
     <string name="ai_ecg_header">使用 Galaxy Watch 和 Heartline 应用记录的单导联心电图（导联 I）：</string>
     <string name="ai_bp_header">来自 Galaxy Watch 的血压估算值（Heartline，已用袖带校准）：</string>
     <string name="ai_hr_header">来自 Galaxy Watch 的心率（Heartline）：</string>
@@ -725,9 +724,9 @@
     <string name="ai_consent_body">你的结果将被发送到 %1$s。此后这些数据如何存储和使用，取决于该应用的隐私政策，而非 Heartline 的隐私政策。</string>
     <string name="ai_consent_ok">分享</string>
     <string name="settings_sharing">分享</string>
-    <string name="settings_ai_prompt">发送给 AI 应用的提问</string>
-    <string name="settings_ai_prompt_default">默认：用通俗语言解释我的结果</string>
-    <string name="settings_ai_attach_pdf">当应用支持时，附上报告（PDF 或图片）</string>
+    <string name="settings_ai_prompt">补充说明</string>
+    <string name="settings_ai_prompt_default">可向 AI 助手提出额外问题</string>
+    <string name="settings_ai_attach_pdf">允许为心电图和报告附加 PDF 文件</string>
     <string name="settings_report_name">报告和导出中的姓名</string>
     <string name="report_name_preferred">首选称呼（昵称）</string>
     <string name="report_name_full">全名</string>

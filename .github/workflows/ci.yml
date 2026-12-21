@@ -57,6 +57,9 @@ jobs:
       - name: Lint
         run: ./gradlew --console=plain ktlintCheck
 
+      - name: Release lint for phone and watch
+        run: ./gradlew --console=plain :phone:lintVitalRelease :wear:lintVitalRelease
+
       - name: Unit, Robolectric and Paparazzi tests
         run: ./gradlew --console=plain test verifyPaparazziDebug
 
