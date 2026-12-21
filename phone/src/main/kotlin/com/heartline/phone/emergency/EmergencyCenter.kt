@@ -46,6 +46,22 @@ class EmergencyCenter(
 
     private suspend fun authorized() = settings.termsAccepted.first() && settings.onboarded.first()
 
+    val shortcut = settings.emergencyShortcut
+
+    suspend fun setShortcut(show: Boolean) = settings.showEmergencyShortcut(show)
+
+    suspend fun readiness(p: Protection): String = when {
+        p.contacts.isEmpty() -> "Not set up"
+        !p.ready -> "Off"
+        !authorized() -> "Finish setup to enable alerts"
+        p.direct && com.heartline.phone.BuildConfig.DIRECT_SMS && !app.direct(p) -> "Action required"
+        p.triggers.isNotEmpty() && !app.alertable() -> "Action required"
+        p.triggers.isEmpty() -> "Manual SOS"
+        !p.direct || !com.heartline.phone.BuildConfig.DIRECT_SMS -> "Confirm each message"
+        !app.automatic(p) -> "Action required"
+        else -> "Automatic alerts ready"
+    }
+
     suspend fun save(next: Protection) =
         withContext(Dispatchers.IO) {
             lock.withLock {
@@ -60,9 +76,9 @@ class EmergencyCenter(
                     )
                 val current = dao.directory()
                 require(current == null || Vault.open(current).revision == next.revision)
+                check(dao.pending() == null) { "Resolve the current alert first" }
                 dao.save(Vault.seal(p))
                 watch(if (p.ready) "guide|setup|on" else "guide|setup|off")
-                dao.pending()?.let { stop(it, "Cancelled") }
                 p
             }
         }
@@ -172,7 +188,7 @@ class EmergencyCenter(
                     return
                 }
                 if (pending != null) stop(pending, "Expired")
-                val auto = app.direct(p) && app.exact() && app.alertable() && app.boot() >= 0
+                val auto = app.automatic(p)
                 val e =
                     episode(
                         alert.id,

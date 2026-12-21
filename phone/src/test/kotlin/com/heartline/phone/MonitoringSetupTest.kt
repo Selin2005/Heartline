@@ -96,4 +96,30 @@ class MonitoringSetupTest {
         assertFalse(ui.learning)
         assertNull(BackgroundStress.ui(emptyList(), null, today, formatter, zone))
     }
+
+    @Test
+    fun editingAnswersPreservesRemoteChangesAndDisabledMonitoring() {
+        val base = MonitorSettings(health = answered)
+        val edited = base.copy(health = answered.copy(heartDevice = Answer.YES))
+        val remote = base.withMonitoring(false).copy(health = answered.copy(pregnant = true), sleepStartMinute = 1315, spo2EveryMinutes = 30)
+        val merged = MonitoringSetup.merge(base, edited, remote, answersOnly = true)
+        assertFalse(merged.heartMonitoring)
+        assertTrue(merged.health.pregnant)
+        assertTrue(merged.health.device)
+        assertEquals(1315, merged.sleepStartMinute)
+        assertEquals(30, merged.spo2Interval)
+    }
+
+    @Test
+    fun overnightScheduleKeepsMinutePrecision() {
+        assertEquals("22:45–06:15", MonitoringSetup.hoursLabel(MonitoringSetup.Hours(1365, 375)))
+        assertNull(MonitoringSetup.hoursLabel(MonitoringSetup.Hours(0, 0)))
+        val base = MonitorSettings()
+        val remote = base.copy(stressNotifications = !base.stressNotifications)
+        val merged = MonitoringSetup.merge(base, base.copy(sleepStartMinute = 1365, sleepEndMinute = 375), remote, false)
+        assertEquals(remote.stressNotifications, merged.stressNotifications)
+        assertTrue(merged.isUsualSleep(1365))
+        assertTrue(merged.isUsualSleep(374))
+        assertFalse(merged.isUsualSleep(375))
+    }
 }

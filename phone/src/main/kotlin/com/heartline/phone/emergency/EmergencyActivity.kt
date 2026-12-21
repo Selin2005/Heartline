@@ -28,6 +28,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.automirrored.rounded.Message
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.School
+import com.heartline.phone.ui.components.CardRow
+import com.heartline.phone.ui.components.IconBadge
+import com.heartline.phone.ui.components.RoundedCard
+import com.heartline.phone.ui.onboarding.Illustration
+import com.heartline.phone.ui.onboarding.Scene
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -199,7 +210,7 @@ private fun EditContact(person: Contact, p: Protection, done: (Protection) -> Un
                         it.map { ch -> ch.digitToIntOrNull()?.digitToChar() ?: ch }.joinToString("")
                 )
         }
-        if (!valid)
+        if (!valid && a.number.isNotBlank())
             Text("Use a unique personal mobile number starting with + and the country code.")
         Entry("Relationship (optional)", a.relation) { a = a.copy(relation = it) }
         Option("Active", a.active) { a = a.copy(active = it) }
@@ -302,6 +313,35 @@ internal fun ActivityLog(
     }
 }
 
+
+@Composable
+internal fun EmergencyMenu(p: Protection, state: String, shortcut: Boolean, toggle: (Boolean) -> Unit, open: (String) -> Unit) {
+    val c = HeartlineTheme.colors
+    @Composable
+    fun destination(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, note: String? = null, divider: Boolean = true) {
+        CardRow(label, subtitle = note, leading = { IconBadge(icon, c.primary) }, trailing = { Text("›", style = MaterialTheme.typography.titleLarge) },
+            showDivider = divider, onClick = { open(label) })
+    }
+    Panel {
+        Illustration(Scene.SHIELD, 92)
+        Text(state, style = MaterialTheme.typography.titleLarge, color = if (state == "Action required") c.statusWarn else c.onBackground)
+        Text("For trusted contacts only. In an emergency, call local emergency services. Carrier charges may apply. Delivery is not guaranteed.",
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        if (p.active.isNotEmpty()) com.heartline.phone.ui.settings.SwitchRow("Enable requests for help", p.enabled, { open("toggle") })
+    }
+    RoundedCard(contentPadding = 0.dp) {
+        destination("Emergency contacts", Icons.Rounded.Group, "${p.active.size} active · ${p.contacts.size}/3 saved")
+        destination("Automatic alerts", Icons.Rounded.NotificationsActive, "${p.triggers.size} selected")
+        destination("Message contents", Icons.AutoMirrored.Rounded.Message)
+        destination("Delivery and permissions", Icons.Rounded.Security, divider = false)
+    }
+    RoundedCard(contentPadding = 0.dp) {
+        destination("Practice and testing", Icons.Rounded.School)
+        destination("Recent activity", Icons.Rounded.History)
+        com.heartline.phone.ui.settings.SwitchRow("Show shortcut on Home", shortcut, toggle)
+    }
+}
+
 @Composable
 private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: () -> Unit) {
     val ctx = LocalContext.current
@@ -323,6 +363,8 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
     }
     var confirm by remember { mutableStateOf<Trigger?>(null) }
     var manual by remember { mutableStateOf<Episode?>(null) }
+    val shortcut by center.shortcut.collectAsState(false)
+    var readiness by remember { mutableStateOf("Checking availability…") }
     var busy by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     val events by remember { center.dao.history() }.collectAsState(emptyList())
@@ -343,6 +385,9 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                 status = "Could not unlock contacts. Try again after unlocking your phone."
             }
     }
+    LaunchedEffect(config, revision) {
+        config?.let { readiness = runCatching { center.readiness(it) }.getOrDefault("Temporarily unavailable") }
+    }
     fun save(next: Protection) {
         if (busy) return
         busy = true
@@ -350,8 +395,12 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
             runCatching { center.save(next) }
                 .onSuccess {
                     config = it
-                    page = ""
-                    status = "Saved"
+                    page = when (page) {
+                        "Contact" -> "Emergency contacts"
+                        "Message contents" -> ""
+                        else -> page
+                    }
+                    status = ""
                 }
                 .onFailure { status = "Unable to save. Check device security." }
             busy = false
@@ -361,6 +410,7 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
         when {
             simulation > 0 -> center.finishPractice()
             manual != null -> manual = null
+            page == "Contact" -> page = "Emergency contacts"
             page.isNotEmpty() -> page = ""
             else -> finish()
         }
@@ -374,17 +424,18 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
         Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-                Heading(page.ifEmpty { "Emergency contacts" })
+                Heading(page.ifEmpty { "Emergency" })
             }
             key(page, pending?.id, manual, simulation) {
                 Column(
                     Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (status.isNotBlank()) Text(status, color = c.onSurfaceVariant)
                     val p = config ?: return@Column
                     val direct = ctx.direct(p)
-                    val auto = direct && ctx.exact() && ctx.alertable()
+                    val auto = ctx.automatic(p)
                     val needsLocation = p.active.any { (it.fields ?: p.defaults).needsLocation }
                     val last =
                         events.firstOrNull {
@@ -453,37 +504,19 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                         }
                         "Recent activity" -> ActivityLog(events, receipts, p) { manual = it }
                         else -> {
-                            Panel {
-                                val state =
-                                    when {
-                                        !p.ready -> "Off"
-                                        !auto -> "Manual only"
-                                        p.triggers.isEmpty() -> "SOS only"
-                                        else -> "Ready"
-                                    }
-                                Text(
-                                    state,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = if (auto && p.ready) c.statusNormal else c.onBackground,
-                                )
-                                Text(
-                                    "For trusted contacts only. In an emergency, call local emergency services. Carrier charges may apply. Delivery is not guaranteed."
-                                )
-                                if (p.active.isNotEmpty())
-                                    Option("Enable requests for help", p.enabled) {
-                                        save(p.copy(enabled = it))
-                                    }
-                                if (p.ready && direct && p.triggers.isNotEmpty() && !auto) {
-                                    Text(
-                                        "Automatic alerts paused. Manual SOS still sends directly.",
-                                        color = c.statusWarn,
-                                    )
-                                }
+                            if (page.isEmpty()) {
                                 if (p.ready)
                                     RequestButton({
                                         confirmingId = null
                                         confirm = Trigger.SOS
                                     })
+                                EmergencyMenu(p, readiness, shortcut, { scope.launch { center.setShortcut(it) } }) { target ->
+                                    if (target == "toggle") save(p.copy(enabled = !p.enabled))
+                                    else {
+                                        if (target == "Message contents") defaults = p.defaults
+                                        page = target
+                                    }
+                                }
                                 if (
                                     p.ready &&
                                         direct &&
@@ -502,81 +535,79 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                                         { confirm = Trigger.SAFE },
                                     )
                                 }
-                            }
-                            if (events.isNotEmpty()) {
-                                TonalPillButton(
-                                    "Recent activity · ${events.first().phase}",
-                                    { page = "Recent activity" },
-                                )
-                                if (
-                                    events.first().phase == "Manual only" &&
-                                        p.ready &&
-                                        events.first().revision == p.revision
-                                ) {
-                                    TonalPillButton("Prepare messages", { manual = events.first() })
+                                if (events.isNotEmpty()) {
+                                    if (
+                                        events.first().phase == "Manual only" &&
+                                            p.ready &&
+                                            events.first().revision == p.revision
+                                    ) {
+                                        TonalPillButton("Prepare messages", { manual = events.first() })
+                                    }
                                 }
                             }
-                            Heading("Your contacts")
-                            p.contacts.forEach { a ->
-                                Panel {
-                                    Row(
-                                        Modifier.fillMaxWidth().clickable {
-                                            editor = a
+                            if (page == "Emergency contacts") {
+                                if (p.contacts.isEmpty()) {
+                                    Illustration(Scene.CIRCLE, 128)
+                                    Text("Choose up to three people who agreed to receive private messages. Enable requests after adding a contact.")
+                                }
+                                p.contacts.forEach { a ->
+                                    Panel {
+                                        Row(
+                                            Modifier.fillMaxWidth().clickable {
+                                                editor = a
+                                                page = "Contact"
+                                            },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Box(
+                                                Modifier.size(48.dp)
+                                                    .background(c.ecg.copy(alpha = 0.14f), CircleShape),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Heading(a.name.take(1))
+                                            }
+                                            Column(Modifier.weight(1f)) {
+                                                Heading(a.name)
+                                                Text("${a.relation}  ••• ${a.number.takeLast(4)}")
+                                            }
+                                            Text(if (a.active) "Active ›" else "Off ›")
+                                        }
+                                    }
+                                }
+                                if (p.contacts.size < 3)
+                                    TonalPillButton(
+                                        "Add contact",
+                                        {
+                                            editor = Contact()
                                             page = "Contact"
                                         },
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        Box(
-                                            Modifier.size(48.dp)
-                                                .background(c.ecg.copy(alpha = 0.14f), CircleShape),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Heading(a.name.take(1))
-                                        }
-                                        Column(Modifier.weight(1f)) {
-                                            Heading(a.name)
-                                            Text("${a.relation}  ••• ${a.number.takeLast(4)}")
-                                        }
-                                        Text(if (a.active) "Active ›" else "Off ›")
-                                    }
-                                }
+                                    )
                             }
-                            if (p.contacts.size < 3)
-                                TonalPillButton(
-                                    "Add contact",
-                                    {
-                                        editor = Contact()
-                                        page = "Contact"
-                                    },
-                                )
-                            TonalPillButton(
-                                "Message contents",
-                                {
-                                    defaults = p.defaults
-                                    page = "Message contents"
-                                },
-                            )
-                            Panel {
-                                Heading(if (auto) "Automatic alerts" else "Alert reminders")
-                                Text(
-                                    if (auto)
-                                        "After a confirmed alert, you have 60 seconds to cancel. Changing settings cancels a pending request."
-                                    else "Open the notification and confirm each SMS yourself."
-                                )
-                                Trigger.entries.take(4).forEach { t ->
-                                    Option(t.label, t in p.triggers) {
-                                        save(
-                                            p.copy(
-                                                triggers =
-                                                    if (it) p.triggers + t else p.triggers - t
+                            if (page == "Automatic alerts")
+                                Panel {
+                                    Heading(if (auto) "Automatic alerts" else "Alert reminders")
+                                    Text(
+                                        if (auto)
+                                            "After a confirmed alert, you have 60 seconds to cancel. Resolve the current alert before editing settings."
+                                        else "Open the notification and confirm each SMS yourself."
+                                    )
+                                    Trigger.entries.take(4).forEach { t ->
+                                        Option(t.label, t in p.triggers) {
+                                            save(
+                                                p.copy(
+                                                    triggers =
+                                                        if (it) p.triggers + t else p.triggers - t
+                                                )
                                             )
-                                        )
+                                        }
                                     }
                                 }
-                            }
-                            Panel {
+                            if (page == "Delivery and permissions") Panel {
                                 Heading("Delivery")
+                                Text("Notifications · " + if (ctx.alertable()) "Allowed" else "Action required")
+                                if (BuildConfig.DIRECT_SMS) Text("Countdown · " + if (ctx.exact() && ctx.boot() >= 0) "Available" else "Action required")
+                                Text("SMS · " + if (direct) "Direct" else "Confirm each message")
                                 fun settings(action: String) {
                                     runCatching {
                                             ctx.startActivity(
@@ -681,16 +712,19 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                                     { settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) },
                                 )
                             }
-                            TonalPillButton(
-                                "Try a simulation",
-                                {
-                                    center.rehearse()
-                                    simulation = SystemClock.elapsedRealtime() + 60000
-                                },
-                            )
-                            if (p.ready)
-                                TonalPillButton("Send a test message", { confirm = Trigger.TEST })
-                            TonalPillButton("Explore Heartline", { page = "Explore" })
+                            if (page == "Practice and testing") {
+                                Text("Practice the countdown without sending a message. The separate test message uses real SMS.")
+                                TonalPillButton(
+                                    "Try a simulation",
+                                    {
+                                        center.rehearse()
+                                        simulation = SystemClock.elapsedRealtime() + 60000
+                                    },
+                                )
+                                if (p.ready)
+                                    TonalPillButton("Send a test message", { confirm = Trigger.TEST })
+                                TonalPillButton("Explore Heartline", { page = "Explore" })
+                            }
                         }
                     }
                     Spacer(Modifier.height(20.dp))
@@ -792,12 +826,7 @@ internal fun ContactReminder() {
     LifecycleResumeEffect(Unit) {
         scope.launch {
             val p = runCatching { center.config() }.getOrNull()
-            issue =
-                p != null &&
-                    p.ready &&
-                    (p.direct && !context.direct(p) ||
-                        p.triggers.isNotEmpty() &&
-                            (!context.alertable() || p.direct && !context.exact()))
+            issue = p != null && center.readiness(p) == "Action required"
         }
         onPauseOrDispose {}
     }

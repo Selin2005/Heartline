@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
                     onboarded == false -> OnboardingFlow(step!!.coerceIn(1, 6), onboarding::move, onboarding::finish)
                     // Once after an update that asks something new: until answered, monitoring runs as it was.
                     monitoringSetup != null && monitoringSetup!! < com.heartline.shared.hr.MonitorSettings.SETUP_VERSION ->
-                        com.heartline.phone.ui.onboarding.MonitoringSetupRoute(onDone = {})
+                        com.heartline.phone.ui.onboarding.MonitoringSetupRoute(onDone = {}, upgrade = true)
                     else -> HeartlineApp(deepLink = deepLink, onDeepLinkHandled = { deepLink = null })
                 }
             }

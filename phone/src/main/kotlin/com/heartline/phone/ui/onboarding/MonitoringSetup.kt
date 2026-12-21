@@ -4,15 +4,14 @@
 package com.heartline.phone.ui.onboarding
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SelfImprovement
@@ -33,9 +32,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.heartline.phone.R
 import com.heartline.phone.ui.components.CardRow
-import com.heartline.phone.ui.components.Chip
 import com.heartline.phone.ui.components.IconBadge
-import com.heartline.phone.ui.components.LinkButton
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
 import com.heartline.phone.ui.components.PillButton
 import com.heartline.phone.ui.components.ReachabilityScaffold
 import com.heartline.phone.ui.components.RoundedCard
@@ -110,7 +111,63 @@ object MonitoringSetup {
         if (h.pregnant) add(R.string.setup_adjust_pregnant)
     }
 
-    fun hoursLabel(h: Hours) = if (h.start == h.end) null else "%d:00–%d:00".format(h.start / 60, h.end / 60)
+    fun hoursLabel(h: Hours, use24: Boolean = true): String? {
+        if (h.start == h.end) return null
+        val format = java.time.format.DateTimeFormatter.ofPattern(if (use24) "HH:mm" else "h:mm a")
+        fun time(m: Int) = java.time.LocalTime.ofSecondOfDay(m.coerceIn(0, 1439) * 60L).format(format)
+        return "${time(h.start)}–${time(h.end)}"
+    }
+
+    /** Merge only fields edited on this screen into the latest phone/watch snapshot. */
+    fun merge(base: MonitorSettings, result: MonitorSettings, latest: MonitorSettings, answersOnly: Boolean): MonitorSettings {
+        val a = base.health
+        val b = result.health
+        val health = latest.health.copy(
+            rateLoweringMedicine = if (a.rateLoweringMedicine != b.rateLoweringMedicine) b.rateLoweringMedicine else latest.health.rateLoweringMedicine,
+            atrialFibrillation = if (a.atrialFibrillation != b.atrialFibrillation) b.atrialFibrillation else latest.health.atrialFibrillation,
+            heartDevice = if (a.heartDevice != b.heartDevice) b.heartDevice else latest.health.heartDevice,
+            lungCondition = if (a.lungCondition != b.lungCondition) b.lungCondition else latest.health.lungCondition,
+            pregnant = if (a.pregnant != b.pregnant) b.pregnant else latest.health.pregnant,
+            enduranceTraining = if (a.enduranceTraining != b.enduranceTraining) b.enduranceTraining else latest.health.enduranceTraining,
+        )
+        val merged = latest.copy(health = health)
+        if (answersOnly) return merged.withMonitoring(latest.heartMonitoring)
+        return merged.copy(
+            heartAlerts = if (base.heartAlerts != result.heartAlerts) result.heartAlerts else latest.heartAlerts,
+            spo2Monitoring = if (base.spo2Monitoring != result.spo2Monitoring) result.spo2Monitoring else latest.spo2Monitoring,
+            skinTempMonitoring = if (base.skinTempMonitoring != result.skinTempMonitoring) result.skinTempMonitoring else latest.skinTempMonitoring,
+            stressMonitoring = if (base.stressMonitoring != result.stressMonitoring) result.stressMonitoring else latest.stressMonitoring,
+            stressNotifications = if (base.stressNotifications != result.stressNotifications) result.stressNotifications else latest.stressNotifications,
+            spo2InSleep = if (base.spo2InSleep != result.spo2InSleep) result.spo2InSleep else latest.spo2InSleep,
+            spo2EveryMinutes = if (base.spo2EveryMinutes != result.spo2EveryMinutes) result.spo2EveryMinutes else latest.spo2EveryMinutes,
+            alertSensitivity = if (base.alertSensitivity != result.alertSensitivity) result.alertSensitivity else latest.alertSensitivity,
+            quietStartMinute = if (base.quietStartMinute != result.quietStartMinute) result.quietStartMinute else latest.quietStartMinute,
+            quietEndMinute = if (base.quietEndMinute != result.quietEndMinute) result.quietEndMinute else latest.quietEndMinute,
+            sleepStartMinute = if (base.sleepStartMinute != result.sleepStartMinute) result.sleepStartMinute else latest.sleepStartMinute,
+            sleepEndMinute = if (base.sleepEndMinute != result.sleepEndMinute) result.sleepEndMinute else latest.sleepEndMinute,
+        ).withMonitoring(result.heartMonitoring)
+    }
+}
+
+@Composable
+private fun SetupPage(
+    title: String,
+    back: (() -> Unit)?,
+    primary: String,
+    proceed: () -> Unit,
+    secondary: String? = null,
+    skip: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    subtitle: String? = null,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    Column(Modifier.background(HeartlineTheme.colors.background).navigationBarsPadding()) {
+        ReachabilityScaffold(title, Modifier.weight(1f), subtitle = subtitle, onBack = back, content = content)
+        Column(Modifier.gutter().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            PillButton(primary, proceed, enabled = enabled)
+            if (skip != null && secondary != null) TextButton(skip, Modifier.fillMaxWidth()) { Text(secondary, color = HeartlineTheme.colors.onBackground, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+        }
+    }
 }
 
 private enum class Step { MONITORING, PARTS, HEALTH, OPTIONAL, SUMMARY }
@@ -135,7 +192,7 @@ fun MonitoringSetupFlow(
     // Unanswered until chosen: monitoring on or not is required, even on an update.
     var monitoring by rememberSaveable { mutableStateOf(if (startStep > 0 || initial.health.answered) initial.heartMonitoring else null) }
     var draft by rememberSaveable(stateSaver = monitorSettingsSaver) { mutableStateOf(initial) }
-    val back: (() -> Unit)? = if (step > 0) {
+    val back: (() -> Unit)? = if (step > 0 && !(startStep == 1 && step == 1)) {
         { step = if (Step.entries[step] == Step.SUMMARY && monitoring == false) Step.MONITORING.ordinal else step - 1 }
     } else {
         onBack
@@ -172,26 +229,29 @@ private fun Body(text: String) {
 
 @Composable
 private fun MonitoringPage(choice: Boolean?, onBack: (() -> Unit)?, onChoose: (Boolean) -> Unit) {
-    ReachabilityScaffold(title = stringResource(R.string.setup_monitoring_title), subtitle = stringResource(R.string.setup_required), onBack = onBack) {
-        item { Illustration(Scene.MONITOR, 146) }
-        item { Body(stringResource(R.string.setup_monitoring_body)) }
-        item { Spacer(Modifier.height(20.dp)) }
+    val c = HeartlineTheme.colors
+    SetupPage(stringResource(R.string.setup_monitoring_title), onBack, "Set up monitoring", { onChoose(true) },
+        stringResource(R.string.setup_monitoring_later), { onChoose(false) }) {
+        item { Illustration(Scene.MONITOR, 128) }
+        item { Body("Your watch can track changes throughout your day. Choose what to monitor next.") }
         item {
-            Column(Modifier.gutter(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton(stringResource(R.string.setup_monitoring_on), onClick = { onChoose(true) })
-                LinkButton(stringResource(R.string.setup_monitoring_later), onClick = { onChoose(false) })
-                if (choice == false) Text(stringResource(R.string.setup_monitoring_later_note), style = MaterialTheme.typography.bodySmall, color = HeartlineTheme.colors.onSurfaceVariant)
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            RoundedCard(Modifier.gutter().padding(top = 16.dp), contentPadding = 0.dp) {
+                CardRow("Heart rate and rhythm", leading = { IconBadge(Icons.Rounded.MonitorHeart, c.heartRate) })
+                CardRow(stringResource(R.string.settings_part_spo2), leading = { IconBadge(Icons.Rounded.WaterDrop, c.spo2) })
+                CardRow(stringResource(R.string.settings_part_temp), leading = { IconBadge(Icons.Rounded.Thermostat, c.temp) })
+                CardRow(stringResource(R.string.settings_part_stress), leading = { IconBadge(Icons.Rounded.SelfImprovement, c.metric(Metric.STRESS)) })
+                CardRow("Battery and sensor information", subtitle = if (expanded) "Background checks use battery. The oxygen sensor emits red light, especially visible at night." else null, subtitleMaxLines = Int.MAX_VALUE, onClick = { expanded = !expanded })
             }
         }
-        item { Spacer(Modifier.height(12.dp)) }
-        item { Body(stringResource(R.string.not_a_diagnosis)) }
+        if (choice == false) item { Body(stringResource(R.string.setup_monitoring_later_note)) }
     }
 }
 
 @Composable
 private fun PartsPage(draft: MonitorSettings, onBack: (() -> Unit)?, onDraft: (MonitorSettings) -> Unit, onNext: () -> Unit) {
     val colors = HeartlineTheme.colors
-    ReachabilityScaffold(title = stringResource(R.string.setup_parts_title), subtitle = stringResource(R.string.setup_parts_subtitle), onBack = onBack) {
+    SetupPage(stringResource(R.string.setup_parts_title), onBack, stringResource(R.string.action_continue), onNext, subtitle = stringResource(R.string.setup_parts_subtitle)) {
         item {
             RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
                 CardRow(
@@ -200,7 +260,7 @@ private fun PartsPage(draft: MonitorSettings, onBack: (() -> Unit)?, onDraft: (M
                     leading = { IconBadge(Icons.Rounded.MonitorHeart, colors.heartRate) },
                     trailing = { OneUiSwitch(draft.heartAlerts) { onDraft(draft.copy(heartAlerts = it)) } },
                     showDivider = true,
-                    subtitleMaxLines = 4,
+                    subtitleMaxLines = Int.MAX_VALUE,
                 )
                 CardRow(
                     stringResource(R.string.settings_part_spo2),
@@ -208,7 +268,7 @@ private fun PartsPage(draft: MonitorSettings, onBack: (() -> Unit)?, onDraft: (M
                     leading = { IconBadge(Icons.Rounded.WaterDrop, colors.spo2) },
                     trailing = { OneUiSwitch(draft.spo2Monitoring) { onDraft(draft.copy(spo2Monitoring = it)) } },
                     showDivider = true,
-                    subtitleMaxLines = 4,
+                    subtitleMaxLines = Int.MAX_VALUE,
                 )
                 CardRow(
                     stringResource(R.string.settings_part_temp),
@@ -216,39 +276,42 @@ private fun PartsPage(draft: MonitorSettings, onBack: (() -> Unit)?, onDraft: (M
                     leading = { IconBadge(Icons.Rounded.Thermostat, colors.temp) },
                     trailing = { OneUiSwitch(draft.skinTempMonitoring) { onDraft(draft.copy(skinTempMonitoring = it)) } },
                     showDivider = true,
-                    subtitleMaxLines = 4,
+                    subtitleMaxLines = Int.MAX_VALUE,
                 )
                 CardRow(
                     stringResource(R.string.settings_part_stress),
                     subtitle = stringResource(R.string.setup_part_stress),
                     leading = { IconBadge(Icons.Rounded.SelfImprovement, colors.metric(Metric.STRESS)) },
                     trailing = { OneUiSwitch(draft.stressMonitoring) { onDraft(draft.copy(stressMonitoring = it)) } },
-                    subtitleMaxLines = 4,
+                    subtitleMaxLines = Int.MAX_VALUE,
                 )
             }
         }
         item { Spacer(Modifier.height(20.dp)) }
-        item { PillButton(stringResource(R.string.action_continue), onClick = onNext, modifier = Modifier.gutter()) }
+
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AnswerRow(question: Int, answer: Answer?, onAnswer: (Answer) -> Unit) {
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Text(stringResource(question), style = MaterialTheme.typography.bodyLarge, color = HeartlineTheme.colors.onBackground)
-        Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(Answer.YES to R.string.answer_yes, Answer.NO to R.string.answer_no, Answer.UNSURE to R.string.answer_unsure).forEach { (a, label) ->
-                Chip(stringResource(label), selected = answer == a) { onAnswer(a) }
-            }
-        }
+    val choices = listOf(
+        stringResource(R.string.answer_yes) to Answer.YES,
+        stringResource(R.string.answer_no) to Answer.NO,
+        stringResource(R.string.answer_unsure) to Answer.UNSURE,
+    )
+    var open by rememberSaveable { mutableStateOf(false) }
+    val title = stringResource(question)
+    CardRow(title, subtitle = choices.find { it.second == answer }?.first ?: "Choose an answer",
+        trailing = { Text("›", color = HeartlineTheme.colors.onBackground) },
+        showDivider = question != R.string.setup_q_lung, onClick = { open = true })
+    if (open) com.heartline.phone.ui.settings.ChoiceDialog<Answer?>(title, choices, answer, { open = false }) {
+        if (it != null) onAnswer(it)
     }
 }
 
 @Composable
-private fun HealthPage(health: HealthContext, onBack: (() -> Unit)?, onHealth: (HealthContext) -> Unit, onNext: () -> Unit) {
-    ReachabilityScaffold(title = stringResource(R.string.setup_health_title), subtitle = stringResource(R.string.setup_required), onBack = onBack) {
+internal fun HealthPage(health: HealthContext, onBack: (() -> Unit)?, onHealth: (HealthContext) -> Unit, editing: Boolean = false, onNext: () -> Unit) {
+    SetupPage(stringResource(R.string.setup_health_title), onBack, if (editing) "Save changes" else stringResource(R.string.action_continue), onNext, enabled = health.answered) {
         item { Body(stringResource(R.string.setup_health_body)) }
         item { Spacer(Modifier.height(12.dp)) }
         item {
@@ -259,20 +322,20 @@ private fun HealthPage(health: HealthContext, onBack: (() -> Unit)?, onHealth: (
                 AnswerRow(R.string.setup_q_lung, health.lungCondition) { onHealth(health.copy(lungCondition = it)) }
             }
         }
-        item { Spacer(Modifier.height(20.dp)) }
-        item {
-            Column(Modifier.gutter()) {
-                if (health.answered) {
-                    PillButton(stringResource(R.string.action_continue), onClick = onNext)
-                } else {
-                    Text(stringResource(R.string.setup_health_needed), style = MaterialTheme.typography.bodySmall, color = HeartlineTheme.colors.onSurfaceVariant)
-                }
+        if (!health.answered) item { Body(stringResource(R.string.setup_health_needed)) }
+        if (editing) item {
+            RoundedCard(Modifier.gutter().padding(top = 16.dp), contentPadding = 0.dp) {
+                CardRow(stringResource(R.string.setup_endurance), subtitle = stringResource(R.string.setup_endurance_text), trailing = {
+                    OneUiSwitch(health.enduranceTraining) { onHealth(health.copy(enduranceTraining = it)) }
+                }, showDivider = true)
+                CardRow(stringResource(R.string.setup_pregnant), subtitle = stringResource(R.string.setup_pregnant_text), trailing = {
+                    OneUiSwitch(health.pregnant) { onHealth(health.copy(pregnant = it)) }
+                })
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OptionalPage(
     draft: MonitorSettings,
@@ -288,49 +351,52 @@ private fun OptionalPage(
         subtitle = stringResource(subtitle),
         trailing = { OneUiSwitch(checked, onChange) },
         showDivider = divider,
-        subtitleMaxLines = 4,
+        subtitleMaxLines = Int.MAX_VALUE,
     )
 
     @Composable
     fun Hours(title: Int, choices: List<MonitoringSetup.Hours>, current: MonitoringSetup.Hours, onPick: (MonitoringSetup.Hours) -> Unit) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Text(stringResource(title), style = MaterialTheme.typography.bodyLarge, color = colors.onBackground)
-            Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                choices.forEach { c -> Chip(MonitoringSetup.hoursLabel(c) ?: stringResource(R.string.setup_quiet_none), selected = c == current) { onPick(c) } }
-            }
-        }
+        var show by rememberSaveable { mutableStateOf(false) }
+        val name = stringResource(title)
+        CardRow(name, subtitle = scheduleLabel(current), onClick = { show = true },
+            leading = { IconBadge(if (title == R.string.setup_sleep_hours) Icons.Rounded.Bedtime else Icons.Rounded.NotificationsOff, colors.bp) },
+            trailing = { Text("›", color = colors.onBackground) })
+        if (show) SchedulePicker(name, choices, current, { show = false }, onPick)
     }
-    ReachabilityScaffold(title = stringResource(R.string.setup_optional_title), subtitle = stringResource(R.string.setup_optional_subtitle), onBack = onBack) {
+    SetupPage(stringResource(R.string.setup_optional_title), onBack, stringResource(R.string.action_continue), onNext,
+        "Keep recommended settings", onSkip, subtitle = stringResource(R.string.setup_optional_subtitle)) {
         item {
             RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    Text(stringResource(R.string.settings_sensitivity), style = MaterialTheme.typography.bodyLarge, color = colors.onBackground)
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AlertSensitivity.entries.forEach { s -> Chip(stringResource(s.label), selected = draft.alertSensitivity == s) { onDraft(draft.copy(alertSensitivity = s)) } }
-                    }
-                }
+                var sensitivity by rememberSaveable { mutableStateOf(false) }
+                val title = stringResource(R.string.settings_sensitivity)
+                CardRow(title, subtitle = stringResource(draft.alertSensitivity.label), showDivider = true,
+                    onClick = { sensitivity = true }, trailing = { Text("›", color = colors.onBackground) })
+                if (sensitivity) com.heartline.phone.ui.settings.ChoiceDialog(title,
+                    AlertSensitivity.entries.map { stringResource(it.label) to it }, draft.alertSensitivity,
+                    { sensitivity = false }) { onDraft(draft.copy(alertSensitivity = it)) }
                 Switch(R.string.setup_endurance, R.string.setup_endurance_text, draft.health.enduranceTraining) { onDraft(draft.copy(health = draft.health.copy(enduranceTraining = it))) }
                 Switch(R.string.setup_pregnant, R.string.setup_pregnant_text, draft.health.pregnant) { onDraft(draft.copy(health = draft.health.copy(pregnant = it))) }
-                Switch(R.string.setup_stress_notifications, R.string.setup_stress_notifications_text, draft.stressNotifications) { onDraft(draft.copy(stressNotifications = it)) }
-                Switch(R.string.setup_spo2_sleep, R.string.setup_spo2_sleep_text, draft.spo2InSleep) { onDraft(draft.copy(spo2InSleep = it)) }
-                Switch(R.string.setup_spo2_often, R.string.setup_spo2_often_text, draft.spo2Interval == 30) {
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+        if (draft.spo2Monitoring || (draft.stressMonitoring && !draft.health.hrvUnreadable)) item {
+            RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
+                if (draft.stressMonitoring && !draft.health.hrvUnreadable) Switch(R.string.setup_stress_notifications, R.string.setup_stress_notifications_text, draft.stressNotifications) { onDraft(draft.copy(stressNotifications = it)) }
+                if (draft.spo2Monitoring) Switch(R.string.setup_spo2_sleep, R.string.setup_spo2_sleep_text, draft.spo2InSleep) { onDraft(draft.copy(spo2InSleep = it)) }
+                if (draft.spo2Monitoring) Switch(R.string.setup_spo2_often, R.string.setup_spo2_often_text, draft.spo2Interval == 30) {
                     onDraft(draft.copy(spo2EveryMinutes = if (it) 30 else 60))
                 }
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+        item {
+            RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
                 Hours(R.string.setup_sleep_hours, MonitoringSetup.SLEEP_CHOICES, MonitoringSetup.Hours(draft.sleepStartMinute, draft.sleepEndMinute)) {
                     onDraft(draft.copy(sleepStartMinute = it.start, sleepEndMinute = it.end))
                 }
                 Hours(R.string.setup_quiet_hours, MonitoringSetup.QUIET_CHOICES, MonitoringSetup.Hours(draft.quietStartMinute, draft.quietEndMinute)) {
                     onDraft(draft.copy(quietStartMinute = it.start, quietEndMinute = it.end))
                 }
-            }
-        }
-        item { Spacer(Modifier.height(20.dp)) }
-        item {
-            Column(Modifier.gutter(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton(stringResource(R.string.action_continue), onClick = onNext)
-                LinkButton(stringResource(R.string.setup_skip), onClick = onSkip)
             }
         }
     }
@@ -341,7 +407,7 @@ private fun SummaryPage(result: MonitorSettings, onBack: (() -> Unit)?, onStart:
     val colors = HeartlineTheme.colors
     val on = stringResource(R.string.state_on)
     val off = stringResource(R.string.state_off)
-    ReachabilityScaffold(title = stringResource(R.string.setup_summary_title), onBack = onBack) {
+    SetupPage("Review monitoring", onBack, stringResource(R.string.action_continue), onStart) {
         item {
             RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
                 CardRow(
@@ -358,7 +424,9 @@ private fun SummaryPage(result: MonitorSettings, onBack: (() -> Unit)?, onStart:
                         R.string.settings_part_temp to result.skinTempActive,
                         R.string.settings_part_stress to result.stressActive,
                     ).forEachIndexed { i, (name, active) ->
-                        CardRow(stringResource(name), subtitle = if (active) on else off, leading = { Spacer(Modifier.size(40.dp)) }, showDivider = i < 3)
+                        CardRow(stringResource(name), trailing = { Text(if (active) on else off, color = if (active) colors.statusNormal else colors.onSurfaceVariant) },
+                            leading = { IconBadge(listOf(Icons.Rounded.MonitorHeart, Icons.Rounded.WaterDrop, Icons.Rounded.Thermostat, Icons.Rounded.SelfImprovement)[i],
+                                listOf(colors.heartRate, colors.spo2, colors.temp, colors.metric(Metric.STRESS))[i]) }, showDivider = i < 3)
                     }
                 }
             }
@@ -366,20 +434,56 @@ private fun SummaryPage(result: MonitorSettings, onBack: (() -> Unit)?, onStart:
         val adjustments = MonitoringSetup.adjustments(result)
         if (adjustments.isNotEmpty()) {
             item { Spacer(Modifier.height(16.dp)) }
-            item { Text(stringResource(R.string.setup_summary_adjusted), style = MaterialTheme.typography.titleSmall, color = colors.onBackground, modifier = Modifier.gutter()) }
-            adjustments.forEach { item { Body("• " + stringResource(it)) } }
+            item {
+                var expanded by rememberSaveable { mutableStateOf(false) }
+                RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
+                    CardRow(stringResource(R.string.setup_summary_adjusted), trailing = { Text(if (expanded) "−" else "+", color = colors.onBackground) },
+                        onClick = { expanded = !expanded })
+                    if (expanded) adjustments.forEach { Body(stringResource(it)) }
+                    if (expanded) Spacer(Modifier.height(16.dp))
+                }
+            }
         }
-        item { Spacer(Modifier.height(12.dp)) }
-        item { Body(stringResource(R.string.setup_summary_later)) }
-        item { Spacer(Modifier.height(20.dp)) }
-        item { PillButton(stringResource(R.string.setup_start), onClick = onStart, modifier = Modifier.gutter()) }
     }
 }
 
-/** The setup with its view model: [onDone] after the settings are saved and sent to the watch. */
 @Composable
-fun MonitoringSetupRoute(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
+fun MonitoringSetupRoute(onDone: () -> Unit, onBack: (() -> Unit)? = null, editing: Boolean = false, upgrade: Boolean = false, revisit: Boolean = false) {
     val vm: com.heartline.phone.ui.model.MonitoringSetupViewModel = org.koin.androidx.compose.koinViewModel()
     val current by vm.current.collectAsStateWithLifecycle()
-    current?.let { MonitoringSetupFlow(it, onFinish = { result -> vm.finish(result, onDone) }, onBack = onBack) }
+    val loaded = current ?: return
+    val base by rememberSaveable(stateSaver = monitorSettingsSaver) { mutableStateOf(loaded) }
+    var draft by rememberSaveable(stateSaver = monitorSettingsSaver) { mutableStateOf(base) }
+    var discard by rememberSaveable { mutableStateOf(false) }
+    var saving by androidx.compose.runtime.remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    fun finish(result: MonitorSettings) {
+        if (saving) return
+        if (editing && result.health == base.health) return onDone()
+        saving = true
+        vm.finish(base, result, editing, upgrade, {
+            saving = false
+            android.widget.Toast.makeText(ctx, "Could not save. Try again.", android.widget.Toast.LENGTH_LONG).show()
+        }) { saving = false; onDone() }
+    }
+    if (saving) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
+            androidx.compose.material3.CircularProgressIndicator()
+        }
+    }
+    if (editing || upgrade) {
+        if (upgrade && (base.health.answered || !base.heartMonitoring)) {
+            androidx.compose.runtime.LaunchedEffect(Unit) { vm.completeUpgrade() }
+            return
+        }
+        val back: () -> Unit = { if (draft.health != base.health) discard = true else onBack?.invoke() }
+        BackHandler(editing) { back() }
+        HealthPage(draft.health, if (editing) back else null, { draft = draft.copy(health = it) }, editing) { finish(draft) }
+        if (discard) androidx.compose.material3.AlertDialog(
+            onDismissRequest = { discard = false },
+            title = { Text("Discard changes?") },
+            confirmButton = { TextButton({ onBack?.invoke() }) { Text("Discard") } },
+            dismissButton = { TextButton({ discard = false }) { Text("Keep editing") } },
+        )
+    } else MonitoringSetupFlow(base, onFinish = ::finish, onBack = onBack, startStep = if (revisit && base.heartMonitoring) 1 else 0)
 }

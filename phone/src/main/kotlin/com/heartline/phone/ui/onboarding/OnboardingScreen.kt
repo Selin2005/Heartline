@@ -94,7 +94,7 @@ internal fun Story(
                 textAlign = TextAlign.Center,
                 color = c.onBackground,
             )
-            Text(
+            if (body.isNotEmpty()) Text(
                 body,
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
@@ -106,7 +106,7 @@ internal fun Story(
         PillButton(action, proceed)
         if (skip != null) {
             Spacer(Modifier.height(8.dp))
-            TonalPillButton("Maybe later", skip)
+            androidx.compose.material3.TextButton(skip, Modifier.fillMaxWidth()) { Text("Maybe later") }
         }
     }
 }
@@ -174,19 +174,20 @@ fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
         scope.launch { ready = runCatching { center.config().ready }.getOrDefault(false) }
         onPauseOrDispose {}
     }
+    val setupDone by koinViewModel<com.heartline.phone.ui.model.OnboardingViewModel>().monitoringSetup.collectAsStateWithLifecycle()
     val next = { move(step + 1) }
     val back = { move(step - 1) }
     androidx.activity.compose.BackHandler(step > 1, back)
     val connected = link?.probe == PeerProbe.REACHABLE
-    val summary =
-        listOf(
-                if (connected) "✓  Watch connected" else "Watch setup available later",
-                if (current?.heartMonitoring == true) "✓  Monitoring selected"
-                else "Manual measurements",
-                if (notices) "✓  Phone notifications allowed" else "Phone notifications off",
-                if (ready) "✓  Emergency contacts configured" else "Emergency contacts off",
-            )
-            .joinToString("\n")
+    var review by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    if (step == 6 && review != 0) {
+        androidx.activity.compose.BackHandler { review = 0 }
+        when (review) {
+            2 -> ConnectWatchScreen(link, watch::refresh, watch::openWatchApp) { review = 0 }
+            3 -> MonitoringSetupRoute(onDone = { review = 0 }, onBack = { review = 0 }, revisit = true)
+        }
+        return
+    }
     Box(Modifier.fillMaxSize()) {
         key(step) {
             when (step) {
@@ -197,7 +198,7 @@ fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
                         onSave = { profileVm.save(it, next) },
                     )
                 2 -> ConnectWatchScreen(link, watch::refresh, watch::openWatchApp, next)
-                3 -> MonitoringSetupRoute(onDone = next, onBack = back)
+                3 -> MonitoringSetupRoute(onDone = next, onBack = back, revisit = (setupDone ?: 0) > 0)
                 4 ->
                     Story(
                         Scene.CIRCLE,
@@ -208,7 +209,9 @@ fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
                         next,
                     )
                 5 ->
-                    Story(Scene.SHIELD, "Almost ready", summary, "Continue", next) {
+                    Story(Scene.SHIELD, "Health notifications",
+                        if (notices) "Notifications are allowed on this phone." else "Allow notifications to see health alerts and reminders on this phone.",
+                        if (notices) "Continue" else "Continue without notifications", next) {
                         if (!notices)
                             TonalPillButton(
                                 "Allow health notifications",
@@ -241,7 +244,7 @@ fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
                                 ?.takeIf { it.isNotBlank() }
                                 ?.let { ", $it" }
                                 .orEmpty(),
-                        summary,
+                        "",
                         "Open Heartline",
                         {
                             ctx.getSharedPreferences("introduction", 0)
@@ -250,7 +253,16 @@ fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
                                 .apply()
                             onFinished()
                         },
-                    )
+                    ) {
+                        SetupOverview(connected, current, notices, ready) { destination ->
+                            when (destination) {
+                                4 -> ctx.startActivity(ctx.openHelp().setFlags(0))
+                                5 -> ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+                                else -> review = destination
+                            }
+                        }
+                    }
             }
         }
         if (step != 3)
@@ -304,5 +316,26 @@ internal fun ExploreHeartline(exit: () -> Unit) {
             { if (page == steps.lastIndex) exit() else page++ },
             exit,
         )
+    }
+}
+
+@Composable
+internal fun SetupOverview(connected: Boolean, current: com.heartline.shared.hr.MonitorSettings?, notices: Boolean, ready: Boolean, edit: (Int) -> Unit) {
+    val count = current?.run { listOf(heartActive, spo2Active, skinTempActive, stressActive).count { it } }
+    val lines = listOf(
+        "Watch" to if (connected) "Connected" else "Connect later",
+        "Monitoring" to when {
+            current == null -> "Checking…"
+            !current.heartMonitoring -> "Off"
+            else -> "$count selected"
+        },
+        "Notifications" to if (notices) "Allowed" else "Off",
+        "Emergency" to if (ready) "Contacts configured" else "Not enabled",
+    )
+    com.heartline.phone.ui.components.RoundedCard(contentPadding = 0.dp) {
+        lines.forEachIndexed { index, (label, value) ->
+            com.heartline.phone.ui.components.CardRow(label, subtitle = value, trailing = { Text("›", style = MaterialTheme.typography.titleLarge) },
+                showDivider = index < lines.lastIndex, onClick = { edit(listOf(2, 3, 5, 4)[index]) })
+        }
     }
 }

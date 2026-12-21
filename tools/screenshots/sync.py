@@ -44,6 +44,13 @@ PHONE = [
     ("onboarding", "Onboarding", "First launch: terms, welcome, profile and connecting the watch.", [
         ("terms", "Terms of Use and Privacy Policy, accepted before anything else"),
         ("onboarding", "Welcome"),
+        ("setup_monitoring", "Choose health monitoring"),
+        ("setup_parts", "Choose signals"),
+        ("setup_health", "Health answers"),
+        ("setup_optional", "Fine-tune schedules and alerts"),
+        ("setup_large", "Fine-tune with larger text"),
+        ("setup_summary", "Review monitoring"),
+        ("setup_overview", "Review all settings"),
         ("emergency_circle", "Trusted contacts"),
         ("emergency_practice", "Practice cancellation"),
         ("profile", "Your profile"),
@@ -134,6 +141,9 @@ PHONE = [
     ("settings", "Settings, updates and sharing", "Settings, updates, what's new, diagnostics, sharing, help and about.", [
         ("settings", "Settings"),
         ("tall_settings", "Settings on a tall 20:9 phone"),
+        ("edit_answers", "Edit saved health answers"),
+        ("monitoring_rtl", "Right-to-left layout with larger text"),
+        ("emergency_hub", "Emergency contacts, alerts and practice"),
         ("settings_monitoring", "Background monitoring"),
         ("settings_sharing", "Sharing"),
         ("settings_help", "Help & diagnostics, community on Telegram and source code"),

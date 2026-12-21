@@ -70,6 +70,8 @@ internal fun Context.direct(p: Protection) =
             else PackageManager.FEATURE_TELEPHONY
         )
 
+internal fun Context.automatic(p: Protection) = direct(p) && exact() && alertable() && boot() >= 0
+
 @Suppress("DEPRECATION")
 internal fun Context.sms(sim: Int): SmsManager =
     if (Build.VERSION.SDK_INT >= 31) {

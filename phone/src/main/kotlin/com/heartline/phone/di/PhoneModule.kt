@@ -183,7 +183,7 @@ val phoneModule = module {
                 get<com.heartline.phone.measure.WatchFeatures>().set(hello.features)
                 val sync = get<PhoneSyncEngine>()
                 // Settings changed on the watch while the phone was away may be newer than ours.
-                hello.settings?.let { get<SettingsRepository>().applyRemote(it) }
+                hello.settings?.let { if (get<SettingsRepository>().applyRemote(it)) Reminders.sync(androidContext(), get<SettingsRepository>().current()) }
                 sync.sendStatus(get<PhoneStatusPublisher>().current())
                 sync.sendSettings(get<SettingsRepository>().current())
                 get<BpRepository>().resendCalibration(orNull = true)
@@ -193,9 +193,10 @@ val phoneModule = module {
             onCaptureResult = { get<BpRepository>().onCaptureResult(it) },
             onSetupRequest = { get<PhoneNotifier>().setupRequest(it.target) },
             onSettings = { incoming ->
-                if (get<SettingsRepository>().applyRemote(incoming)) {
-                    HLog.i("Heartline/Settings", "changed on watch: $incoming")
-                    Reminders.sync(androidContext(), incoming)
+                if (get<SettingsRepository>().applyRemote(incoming, echo = true)) {
+                    val applied = get<SettingsRepository>().current()
+                    Reminders.sync(androidContext(), applied)
+                    if (applied != incoming) get<PhoneSyncEngine>().sendSettings(applied)
                 }
             },
             // Raw blood-pressure session logs (every sensor), kept for the export.

@@ -56,12 +56,14 @@ class WatchSettingsStore(context: Context, private val now: () -> Long = System:
     private fun load(): MonitorSettings =
         prefs.getString(KEY, null)?.let { runCatching { Protocol.json.decodeFromString<MonitorSettings>(it) }.getOrNull() } ?: MonitorSettings()
 
+    @Synchronized
     fun update(settings: MonitorSettings) {
         prefs.edit().putString(KEY, Protocol.json.encodeToString(settings)).apply()
         mutable.value = settings
     }
 
     /** A copy from the phone: kept only if newer. @return true when it replaced ours. */
+    @Synchronized
     fun offer(incoming: MonitorSettings): Boolean {
         if (!incoming.isNewerThan(mutable.value)) return false
         update(incoming)
@@ -69,8 +71,9 @@ class WatchSettingsStore(context: Context, private val now: () -> Long = System:
     }
 
     /** A change made on the watch, stamped now so it wins over the phone's older copy. */
+    @Synchronized
     fun change(transform: (MonitorSettings) -> MonitorSettings): MonitorSettings =
-        transform(mutable.value).copy(updatedAtMs = now()).also(::update)
+        transform(mutable.value).copy(updatedAtMs = maxOf(now(), mutable.value.updatedAtMs + 1)).also(::update)
 
     /** Latest background heart rate, for the complication and tile. */
     var latestHeartRate: Int?
@@ -82,6 +85,7 @@ class WatchSettingsStore(context: Context, private val now: () -> Long = System:
     /** Today's heart rate (latest, lowest, highest) for tiles and complications; changes once a minute. */
     val heart: StateFlow<HeartToday?> = heartState.asStateFlow()
 
+    @Synchronized
     fun clearHistory(settings: MonitorSettings = mutable.value) {
         check(prefs.edit().clear().putString(KEY, Protocol.json.encodeToString(settings)).commit())
         heartState.value = null

@@ -124,6 +124,10 @@ data class CaptureResult(
 
 /** Optional abilities announced in [Hello.features], so newer phones can tell what an older watch lacks. */
 object Features {
+    /** Watch echoes stored monitoring settings. Permission state is refreshed with each hello. */
+    const val MONITOR_ACK = "monitor_ack_v1"
+    const val MONITOR_PERMISSION_REQUIRED = "monitor_permission_required_v1"
+
     /** Watch can display phone-originated alerts and return a posting receipt. */
     const val WATCH_ALERTS = "watch_alerts_v1"
 

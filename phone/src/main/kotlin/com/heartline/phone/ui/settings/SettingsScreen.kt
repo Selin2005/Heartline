@@ -3,6 +3,8 @@
 
 package com.heartline.phone.ui.settings
 import com.heartline.phone.emergency.openHelp
+import com.heartline.phone.ui.onboarding.SchedulePicker
+import com.heartline.phone.ui.onboarding.scheduleLabel
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Language
@@ -49,6 +51,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.OutlinedTextField
 import com.heartline.phone.data.SettingsRepository
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -132,6 +135,8 @@ sealed interface SettingChange {
     data class Celebrations(val on: Boolean) : SettingChange
     data class Goal(val metrics: List<Metric>) : SettingChange
     data class AccentColour(val accent: Accent) : SettingChange
+    data class SleepHours(val hours: MonitoringSetup.Hours) : SettingChange
+    data class SleepOxygen(val on: Boolean) : SettingChange
     data class QuietHours(val hours: MonitoringSetup.Hours) : SettingChange
     data class WeeklySummary(val on: Boolean) : SettingChange
 
@@ -156,6 +161,8 @@ sealed interface SettingChange {
         is Celebrations -> s.copy(celebrations = on)
         is Goal -> s.copy(dailyGoal = metrics)
         is AccentColour -> s.copy(accent = accent)
+        is SleepHours -> s.copy(sleepStartMinute = hours.start, sleepEndMinute = hours.end)
+        is SleepOxygen -> s.copy(spo2InSleep = on)
         is QuietHours -> s.copy(quietStartMinute = hours.start, quietEndMinute = hours.end)
         is WeeklySummary -> s.copy(weeklySummary = on)
     }
@@ -164,6 +171,7 @@ sealed interface SettingChange {
 private sealed interface Picker {
     data object Sensitivity : Picker
     data object Time : Picker
+    data object Sleep : Picker
     data object Quiet : Picker
     data object Temperature : Picker
     data object Name : Picker
@@ -215,6 +223,9 @@ fun SettingsScreen(
     onOpenAlerts: () -> Unit = {},
     onDevModeHelp: () -> Unit = {},
     initialPage: SettingsPage = if (initialOffStep > 0) SettingsPage.MONITORING else SettingsPage.MAIN,
+    syncLabel: String = "Saved on this phone",
+    retrySync: (() -> Unit)? = null,
+    emergencyStatus: String = "Contacts, alerts and SOS",
     onExitPage: (() -> Unit)? = null,
 ) {
     var editingPrompt by rememberSaveable { mutableStateOf(false) }
@@ -235,7 +246,7 @@ fun SettingsScreen(
             SettingsPage.MAIN -> item {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     com.heartline.phone.ui.theme.AppearanceCard()
-                    SettingsMenu(watchConnected, updatesSubtitle ?: buildLabel(versionName), onProfile) { page = it }
+                    SettingsMenu(watchConnected, updatesSubtitle ?: buildLabel(versionName), onProfile, emergencyStatus) { page = it }
                 }
             }
             SettingsPage.DEVICES -> {
@@ -262,6 +273,26 @@ fun SettingsScreen(
                 item {
                     RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
                         SwitchRow(
+                            stringResource(R.string.settings_heart_monitoring),
+                            subtitle = stringResource(if (monitor.heartMonitoring) R.string.settings_heart_monitoring_summary else R.string.settings_heart_monitoring_off),
+                            leading = { IconBadge(Icons.Rounded.NotificationsActive, colors.heartRate) },
+                            checked = monitor.heartMonitoring,
+                            onChange = {
+                                    if (it) {
+                                        onChange(SettingChange.HeartMonitoring(true))
+                                    } else {
+                                        offAllDay = false
+                                        offStep = 1
+                                    }
+                            },
+                            showDivider = monitor.heartMonitoring,
+                        )
+                        CardRow(syncLabel, onClick = retrySync)
+                    }
+                }
+                item {
+                    RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
+                        SwitchRow(
                             stringResource(R.string.settings_background_hr),
                             subtitle = stringResource(R.string.settings_background_hr_summary),
                             leading = { IconBadge(Icons.Rounded.MonitorHeart, colors.heartRate) },
@@ -278,107 +309,104 @@ fun SettingsScreen(
                             },
                             showDivider = true,
                         )
+                        // Each part on its own, under the master switch.
                         SwitchRow(
-                            stringResource(R.string.settings_heart_monitoring),
-                            subtitle = stringResource(if (monitor.heartMonitoring) R.string.settings_heart_monitoring_summary else R.string.settings_heart_monitoring_off),
-                            leading = { IconBadge(Icons.Rounded.NotificationsActive, colors.heartRate) },
-                            checked = monitor.heartMonitoring,
-                            onChange = {
-                                    if (it) {
-                                        onChange(SettingChange.HeartMonitoring(true))
-                                    } else {
-                                        offAllDay = false
-                                        offStep = 1
-                                    }
-                            },
-                            showDivider = monitor.heartMonitoring,
+                            stringResource(R.string.settings_part_heart),
+                            enabled = monitor.heartMonitoring,
+                            subtitle = stringResource(R.string.settings_part_heart_summary),
+                            leading = { IconBadge(Icons.Rounded.MonitorHeart, colors.heartRate) },
+                            checked = monitor.heartAlerts,
+                            onChange = { if (it) onChange(SettingChange.HeartPart(true)) else heartOff = true },
+                            showDivider = true,
                         )
-                        if (monitor.heartMonitoring) {
-                            // Each part on its own, under the master switch.
-                            SwitchRow(
-                                stringResource(R.string.settings_part_heart),
-                                subtitle = stringResource(R.string.settings_part_heart_summary),
-                                leading = { IconBadge(Icons.Rounded.MonitorHeart, colors.heartRate) },
-                                checked = monitor.heartAlerts,
-                                onChange = { if (it) onChange(SettingChange.HeartPart(true)) else heartOff = true },
-                                showDivider = true,
-                            )
-                            SwitchRow(
-                                stringResource(R.string.settings_part_spo2),
-                                subtitle = stringResource(
-                                    if (monitor.spo2Interval == 30) R.string.settings_part_spo2_summary_often else R.string.settings_part_spo2_summary,
-                                ),
-                                leading = { IconBadge(Icons.Rounded.WaterDrop, colors.spo2) },
-                                checked = monitor.spo2Monitoring,
-                                onChange = { onChange(SettingChange.Spo2Part(it)) },
-                                showDivider = true,
-                            )
-                            if (monitor.spo2Monitoring) {
-                                SwitchRow(
-                                    stringResource(R.string.settings_spo2_often),
-                                    subtitle = stringResource(R.string.settings_spo2_often_text),
-                                    leading = { Spacer(Modifier.size(40.dp)) },
-                                    checked = monitor.spo2Interval == 30,
-                                    onChange = { onChange(SettingChange.Spo2Often(it)) },
-                                    showDivider = true,
-                                )
-                            }
-                            SwitchRow(
-                                stringResource(R.string.settings_part_temp),
-                                subtitle = stringResource(R.string.settings_part_temp_summary),
-                                leading = { IconBadge(Icons.Rounded.Thermostat, colors.temp) },
-                                checked = monitor.skinTempMonitoring,
-                                onChange = { onChange(SettingChange.TempPart(it)) },
-                                showDivider = true,
-                            )
-                            SwitchRow(
-                                stringResource(R.string.settings_part_stress),
-                                enabled = !monitor.health.hrvUnreadable,
-                                subtitle = stringResource(
-                                    if (monitor.health.hrvUnreadable) R.string.settings_part_stress_unavailable else R.string.settings_part_stress_summary,
-                                ),
-                                leading = { IconBadge(Icons.Rounded.SelfImprovement, colors.metric(Metric.STRESS)) },
-                                checked = monitor.stressMonitoring && !monitor.health.hrvUnreadable,
-                                onChange = { onChange(SettingChange.StressPart(it)) },
-                                showDivider = true,
-                            )
-                            CardRow(
-                                stringResource(R.string.settings_sensitivity),
-                                subtitle = stringResource(monitor.alertSensitivity.label),
-                                leading = { Spacer(Modifier.size(40.dp)) },
-                                showDivider = true,
-                                onClick = { picker = Picker.Sensitivity },
-                            )
-                            CardRow(
-                                stringResource(R.string.settings_your_limits),
-                                subtitle = listOfNotNull(
-                                    when {
-                                        !monitor.heartAlerts -> null
-                                        heartLimits == null -> stringResource(R.string.settings_limits_waiting)
-                                        heartLimits.learning -> stringResource(R.string.settings_limits_learning, heartLimits.high, heartLimits.low)
-                                        else -> stringResource(R.string.settings_limits_summary, heartLimits.restNormal, heartLimits.high, heartLimits.low, heartLimits.sleepLow, heartLimits.exerciseMax)
-                                    },
-                                    vitalsLimits?.takeIf { monitor.spo2Monitoring }?.let { stringResource(R.string.settings_limits_spo2, it.spo2Low, it.spo2NightNormal) },
-                                    vitalsLimits?.takeIf { monitor.temperatureNotices }?.let {
-                                        if (monitor.temperatureFahrenheit) {
-                                            stringResource(R.string.pref_temp_f, "%.1f".format(it.tempRise * 1.8))
-                                        } else {
-                                            stringResource(R.string.settings_limits_temp, "%.1f".format(it.tempRise))
-                                        }
-                                     },
-                                    stressLimits?.usualRmssd?.takeIf { monitor.stressActive }?.let { stringResource(R.string.settings_limits_stress, it.toInt()) },
-                                ).joinToString("\n"),
-                                leading = { Spacer(Modifier.size(40.dp)) },
-                                subtitleMaxLines = Int.MAX_VALUE,
-                                showDivider = true,
-                            )
-                            CardRow(
-                                stringResource(R.string.settings_health_answers),
-                                subtitle = stringResource(if (monitor.health.answered) R.string.settings_health_answers_set else R.string.settings_health_answers_none),
-                                leading = { Spacer(Modifier.size(40.dp)) },
-                                onClick = onHealthAnswers,
-                            )
-                        }
+                        SwitchRow(
+                            stringResource(R.string.settings_part_spo2),
+                            enabled = monitor.heartMonitoring,
+                            subtitle = stringResource(
+                                if (monitor.spo2Interval == 30) R.string.settings_part_spo2_summary_often else R.string.settings_part_spo2_summary,
+                            ),
+                            leading = { IconBadge(Icons.Rounded.WaterDrop, colors.spo2) },
+                            checked = monitor.spo2Monitoring,
+                            onChange = { onChange(SettingChange.Spo2Part(it)) },
+                            showDivider = true,
+                        )
+
+                        SwitchRow(
+                            stringResource(R.string.settings_spo2_often),
+                            enabled = monitor.spo2Active,
+                            subtitle = stringResource(R.string.settings_spo2_often_text),
+                            leading = { Spacer(Modifier.size(40.dp)) },
+                            checked = monitor.spo2Interval == 30,
+                            onChange = { onChange(SettingChange.Spo2Often(it)) },
+                            showDivider = true,
+                        )
+                        SwitchRow(
+                            stringResource(R.string.setup_spo2_sleep), checked = monitor.spo2InSleep,
+                            enabled = monitor.spo2Active, onChange = { onChange(SettingChange.SleepOxygen(it)) }, showDivider = true,
+                        )
+                        SwitchRow(
+                            stringResource(R.string.settings_part_temp),
+                            enabled = monitor.heartMonitoring,
+                            subtitle = stringResource(R.string.settings_part_temp_summary),
+                            leading = { IconBadge(Icons.Rounded.Thermostat, colors.temp) },
+                            checked = monitor.skinTempMonitoring,
+                            onChange = { onChange(SettingChange.TempPart(it)) },
+                            showDivider = true,
+                        )
+                        SwitchRow(
+                            stringResource(R.string.settings_part_stress),
+                            enabled = monitor.heartMonitoring && !monitor.health.hrvUnreadable,
+                            subtitle = stringResource(
+                                if (monitor.health.hrvUnreadable) R.string.settings_part_stress_unavailable else R.string.settings_part_stress_summary,
+                            ),
+                            leading = { IconBadge(Icons.Rounded.SelfImprovement, colors.metric(Metric.STRESS)) },
+                            checked = monitor.stressMonitoring && !monitor.health.hrvUnreadable,
+                            onChange = { onChange(SettingChange.StressPart(it)) },
+                            showDivider = true,
+                        )
+                    }
+                }
+                item {
+                    RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
+                        CardRow(stringResource(R.string.setup_sleep_hours), leading = { IconBadge(Icons.Rounded.Bedtime, colors.bp) },
+                            subtitle = scheduleLabel(MonitoringSetup.Hours(monitor.sleepStartMinute, monitor.sleepEndMinute)),
+                            onClick = { picker = Picker.Sleep }, showDivider = true)
+                        CardRow(
+                            stringResource(R.string.settings_sensitivity),
+                            subtitle = stringResource(monitor.alertSensitivity.label),
+                            leading = { Spacer(Modifier.size(40.dp)) },
+                            showDivider = true,
+                            onClick = { picker = Picker.Sensitivity },
+                        )
+                        CardRow(
+                            stringResource(R.string.settings_your_limits),
+                            subtitle = listOfNotNull(
+                                when {
+                                    !monitor.heartAlerts -> null
+                                    heartLimits == null -> stringResource(R.string.settings_limits_waiting)
+                                    heartLimits.learning -> stringResource(R.string.settings_limits_learning, heartLimits.high, heartLimits.low)
+                                    else -> stringResource(R.string.settings_limits_summary, heartLimits.restNormal, heartLimits.high, heartLimits.low, heartLimits.sleepLow, heartLimits.exerciseMax)
+                                },
+                                vitalsLimits?.takeIf { monitor.spo2Monitoring }?.let { stringResource(R.string.settings_limits_spo2, it.spo2Low, it.spo2NightNormal) },
+                                vitalsLimits?.takeIf { monitor.temperatureNotices }?.let {
+                                    if (monitor.temperatureFahrenheit) {
+                                        stringResource(R.string.pref_temp_f, "%.1f".format(it.tempRise * 1.8))
+                                    } else {
+                                        stringResource(R.string.settings_limits_temp, "%.1f".format(it.tempRise))
+                                    }
+                                 },
+                                stressLimits?.usualRmssd?.takeIf { monitor.stressActive }?.let { stringResource(R.string.settings_limits_stress, it.toInt()) },
+                            ).joinToString("\n"),
+                            leading = { Spacer(Modifier.size(40.dp)) },
+                            subtitleMaxLines = Int.MAX_VALUE,
+                            showDivider = true,
+                        )
+                        CardRow(
+                            stringResource(R.string.settings_health_answers),
+                            subtitle = stringResource(if (monitor.health.answered) R.string.settings_health_answers_set else R.string.settings_health_answers_none),
+                            leading = { Spacer(Modifier.size(40.dp)) },
+                            onClick = onHealthAnswers,
+                        )
                     }
                 }
                 item {
@@ -408,8 +436,7 @@ fun SettingsScreen(
                         )
                         CardRow(
                             stringResource(R.string.setup_quiet_hours),
-                            subtitle = MonitoringSetup.hoursLabel(MonitoringSetup.Hours(monitor.quietStartMinute, monitor.quietEndMinute))
-                                ?: stringResource(R.string.setup_quiet_none),
+                            subtitle = scheduleLabel(MonitoringSetup.Hours(monitor.quietStartMinute, monitor.quietEndMinute)),
                             onClick = { picker = Picker.Quiet },
                             showDivider = true,
                         )
@@ -806,12 +833,10 @@ fun SettingsScreen(
             sharing.reportName,
             onDismiss = { picker = null },
         ) { onReportName(it) }
-        Picker.Quiet -> ChoiceDialog(
-            stringResource(R.string.setup_quiet_hours),
-            MonitoringSetup.QUIET_CHOICES.map { (MonitoringSetup.hoursLabel(it) ?: stringResource(R.string.setup_quiet_none)) to it },
-            MonitoringSetup.Hours(monitor.quietStartMinute, monitor.quietEndMinute),
-            onDismiss = { picker = null },
-        ) { onChange(SettingChange.QuietHours(it)) }
+        Picker.Sleep -> SchedulePicker(stringResource(R.string.setup_sleep_hours), MonitoringSetup.SLEEP_CHOICES,
+            MonitoringSetup.Hours(monitor.sleepStartMinute, monitor.sleepEndMinute), { picker = null }) { onChange(SettingChange.SleepHours(it)) }
+        Picker.Quiet -> SchedulePicker(stringResource(R.string.setup_quiet_hours), MonitoringSetup.QUIET_CHOICES,
+            MonitoringSetup.Hours(monitor.quietStartMinute, monitor.quietEndMinute), { picker = null }) { onChange(SettingChange.QuietHours(it)) }
         Picker.Time -> {
             val state = rememberTimePickerState(monitor.dailyReminderMinute / 60, monitor.dailyReminderMinute % 60)
             AlertDialog(

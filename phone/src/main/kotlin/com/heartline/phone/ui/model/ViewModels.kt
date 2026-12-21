@@ -158,8 +158,6 @@ class SettingsViewModel(
     private val sync: PhoneSyncEngine,
     private val onApplied: (MonitorSettings) -> Unit = {},
 ) : ViewModel() {
-    val monitor: StateFlow<MonitorSettings> = settings.monitor.stateIn(viewModelScope, WHILE_SUBSCRIBED, MonitorSettings())
-
     val heartLimits: StateFlow<com.heartline.shared.hr.HeartLimits?> = settings.heartLimits.stateIn(viewModelScope, WHILE_SUBSCRIBED, null)
 
     val vitalsLimits: StateFlow<com.heartline.shared.vitals.VitalsLimits?> = settings.vitalsLimits.stateIn(viewModelScope, WHILE_SUBSCRIBED, null)
@@ -176,11 +174,20 @@ class SettingsViewModel(
 
     fun setReportName(choice: com.heartline.shared.profile.ReportName) = viewModelScope.launch { settings.setReportName(choice) }
 
-    /** Saves the change here, pushes it to the watch and re-arms the phone reminders. */
+    suspend fun retrySync() = runCatching { sync.sendSettings(settings.current()) }.getOrDefault(false)
+
+    private val failure = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val saveErrors: kotlinx.coroutines.flow.Flow<Unit> = failure
+
     fun change(change: SettingChange) = viewModelScope.launch {
-        val next = settings.update { change.applyTo(it) }
-        sync.sendSettings(next)
+        val next = try {
+            settings.update { change.applyTo(it) }
+        } catch (_: java.io.IOException) {
+            failure.emit(Unit)
+            return@launch
+        }
         onApplied(next)
+        runCatching { sync.sendSettings(next) }
     }
 
     fun export(exporter: DataExporter, onReady: (Intent) -> Unit) = viewModelScope.launch {
@@ -245,11 +252,21 @@ class MonitoringSetupViewModel(
     /** Null while loading. */
     val current: StateFlow<MonitorSettings?> = settings.monitor.map<MonitorSettings, MonitorSettings?> { it }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    fun finish(result: MonitorSettings, onDone: () -> Unit = {}) = viewModelScope.launch {
-        val next = settings.update { result }
-        settings.setMonitoringSetupDone()
-        sync.sendSettings(next)
+    fun completeUpgrade() = viewModelScope.launch { settings.setMonitoringSetupDone() }
+
+    fun finish(base: MonitorSettings, result: MonitorSettings, editing: Boolean, upgrade: Boolean, failed: () -> Unit, onDone: () -> Unit) = viewModelScope.launch {
+        val next = try {
+            settings.update(completeSetup = !editing) {
+                com.heartline.phone.ui.onboarding.MonitoringSetup.merge(base, result, it, editing || upgrade)
+            }
+        } catch (_: java.io.IOException) {
+            failed()
+            return@launch
+        }
         onApplied(next)
         onDone()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            kotlinx.coroutines.withTimeoutOrNull(5000) { runCatching { sync.sendSettings(next) } }
+        }
     }
 }

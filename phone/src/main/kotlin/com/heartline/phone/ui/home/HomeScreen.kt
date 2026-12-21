@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -67,6 +68,7 @@ fun HomeScreen(
     unread: Int = 0,
     onAlerts: () -> Unit = {},
     today: (@Composable () -> Unit)? = null,
+    emergency: (() -> Unit)? = null,
     onInstallUpdate: () -> Unit = onUpdates,
 ) {
     val latest = state.latestEcg
@@ -81,6 +83,9 @@ fun HomeScreen(
         subtitle = connectedName?.let { stringResource(R.string.home_watch_connected, it.substringBeforeLast(" (")) },
         listState = listState,
         actions = {
+            if (emergency != null) IconButton(onClick = emergency) {
+                Icon(Icons.Rounded.Shield, "Emergency", tint = HeartlineTheme.colors.primary)
+            }
             IconButton(onClick = onAlerts) {
                 BadgedBox(badge = { if (unread > 0) Badge { Text(unread.toString()) } }) {
                     Icon(Icons.Rounded.Notifications, stringResource(R.string.alerts_title), tint = HeartlineTheme.colors.primary)

@@ -33,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.rounded.Shield
+import com.heartline.phone.emergency.openHelp
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -60,7 +62,7 @@ enum class SettingsPage(val title: Int) {
 }
 
 @Composable
-internal fun SettingsMenu(connected: Boolean?, version: String, onProfile: () -> Unit, onPage: (SettingsPage) -> Unit) {
+internal fun SettingsMenu(connected: Boolean?, version: String, onProfile: () -> Unit, emergencyStatus: String, onPage: (SettingsPage) -> Unit) {
     val colors = HeartlineTheme.colors
 
     @Composable
@@ -100,6 +102,10 @@ internal fun SettingsMenu(connected: Boolean?, version: String, onProfile: () ->
     }
     RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
         Destination(SettingsPage.MONITORING, Icons.Rounded.MonitorHeart, stringResource(R.string.pref_monitoring_text))
+        val ctx = LocalContext.current
+        CardRow("Emergency", subtitle = emergencyStatus, leading = { IconBadge(Icons.Rounded.Shield, colors.heartRate) },
+            trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.onSurfaceVariant) },
+            onClick = { ctx.startActivity(ctx.openHelp()) }, showDivider = true)
         Destination(SettingsPage.NOTIFICATIONS, Icons.Rounded.NotificationsActive, stringResource(R.string.pref_notices_text))
         Destination(SettingsPage.PERSONAL, Icons.Rounded.Palette, stringResource(R.string.pref_personal_text))
         Destination(SettingsPage.SHORTCUTS, Icons.Rounded.Dashboard, divider = false)

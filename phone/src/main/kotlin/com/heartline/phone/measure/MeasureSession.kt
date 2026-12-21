@@ -135,7 +135,11 @@ class WatchFeatures(context: Context) {
     /** Null until the watch said hello once. */
     fun get(): List<String>? = prefs.getString(KEY, null)?.split(',')?.filter { it.isNotBlank() }
 
+    private val latest = kotlinx.coroutines.flow.MutableStateFlow(get())
+    val advertised: kotlinx.coroutines.flow.StateFlow<List<String>?> = latest
+
     fun set(features: List<String>) {
+        latest.value = features
         prefs.edit().putString(KEY, features.joinToString(",")).apply()
     }
 

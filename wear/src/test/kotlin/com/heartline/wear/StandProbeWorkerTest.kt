@@ -67,6 +67,19 @@ class StandProbeWorkerTest {
         override suspend fun deliver(alert: HealthAlert) = Unit
     }
 
+    @Test
+    fun watchChangesAdvancePastPhoneClockAndRejectStaleSettings() {
+        val frozen = WatchSettingsStore(context) { 1L }
+        val incoming = MonitorSettings(updatedAtMs = 900L).withMonitoring(false)
+        assertTrue(frozen.offer(incoming))
+        val enabled = frozen.change { it.withMonitoring(true) }
+        val changed = frozen.change { it.copy(stressMonitoring = false) }
+        assertTrue(enabled.updatedAtMs > incoming.updatedAtMs)
+        assertTrue(changed.updatedAtMs > enabled.updatedAtMs)
+        assertTrue(!frozen.offer(incoming))
+        assertEquals(changed, WatchSettingsStore(context).settings.value)
+    }
+
     @Before
     fun setUp() {
         val sensors = com.heartline.shared.sensor.PermissionPolicy.permissionsFor(com.heartline.shared.model.Metric.HEART_RATE, android.os.Build.VERSION.SDK_INT)

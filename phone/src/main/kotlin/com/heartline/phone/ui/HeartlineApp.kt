@@ -87,6 +87,7 @@ import com.heartline.phone.qs.HeartlineQsTile
 import com.heartline.phone.qs.QuickTilePrefs
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import com.heartline.phone.emergency.openHelp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -335,8 +336,11 @@ fun HeartlineApp(
                     val updatePrefs by koinInject<com.heartline.phone.update.UpdateRepository>().prefs.collectAsStateWithLifecycle(null)
                     val alertsVm: AlertsViewModel = koinViewModel()
                     val alerts by alertsVm.alerts.collectAsStateWithLifecycle()
+                    val shortcut by settings.emergencyShortcut.collectAsStateWithLifecycle(false)
+                    val homeContext = LocalContext.current
                     HomeScreen(
                         state,
+                        emergency = if (shortcut) ({ homeContext.startActivity(homeContext.openHelp()) }) else null,
                         unread = alerts.count { !it.read },
                         onAlerts = { navController.navigate(Routes.ALERTS) },
                         today = {
@@ -408,7 +412,23 @@ fun HeartlineApp(
                     val vm: SettingsViewModel = koinViewModel()
                     val context = LocalContext.current
                     val exporter: DataExporter = koinInject()
-                    val monitor by vm.monitor.collectAsStateWithLifecycle()
+                    val monitor = preferences ?: return@composable
+                    LaunchedEffect(vm) {
+                        vm.saveErrors.collect {
+                            android.widget.Toast.makeText(context, "Could not save. Try again.", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    val confirmed by settings.confirmedRevision.collectAsStateWithLifecycle(null)
+                    val center = koinInject<com.heartline.phone.emergency.EmergencyCenter>()
+                    val features by koinInject<com.heartline.phone.measure.WatchFeatures>().advertised.collectAsStateWithLifecycle()
+                    var protection by remember { mutableStateOf("Checking availability…") }
+                    val statusScope = rememberCoroutineScope()
+                    LifecycleResumeEffect(center) {
+                        val job = statusScope.launch {
+                            protection = runCatching { center.readiness(center.config()) }.getOrDefault("Temporarily unavailable")
+                        }
+                        onPauseOrDispose { job.cancel() }
+                    }
                     val heartLimits by vm.heartLimits.collectAsStateWithLifecycle()
                     val vitalsLimits by vm.vitalsLimits.collectAsStateWithLifecycle()
                     val stressLimits by vm.stressLimits.collectAsStateWithLifecycle()
@@ -421,8 +441,40 @@ fun HeartlineApp(
                     }
                     val scope = rememberCoroutineScope()
                     val quickTileMetric by remember { QuickTilePrefs.metric(context) }.collectAsStateWithLifecycle(Metric.SPO2)
+                    val connected = link?.probe == com.heartline.shared.sync.PeerProbe.REACHABLE
+                    val synced = confirmed == monitor.updatedAtMs
+                    val needsPermission = connected && monitor.passiveHeartRate &&
+                        features?.contains(com.heartline.shared.sync.Features.MONITOR_PERMISSION_REQUIRED) == true
+                    var attempt by remember { mutableStateOf(0) }
+                    val openingRevision = remember { monitor.updatedAtMs }
+                    var sending by remember { mutableStateOf(false) }
+                    LaunchedEffect(connected, attempt, synced, monitor.updatedAtMs) {
+                        sending = connected && !synced
+                        if (sending) {
+                            kotlinx.coroutines.withTimeoutOrNull(5000) {
+                                if (attempt > 0 || monitor.updatedAtMs == openingRevision) vm.retrySync()
+                                kotlinx.coroutines.delay(2500)
+                            }
+                            sending = false
+                        }
+                    }
                     SettingsScreen(
                         monitor,
+                        emergencyStatus = protection,
+                        syncLabel = when {
+                            link == null -> "Saved on this phone"
+                            !connected -> "Waiting for your watch"
+                            needsPermission -> "Sensor permission required · Open watch"
+                            features?.contains(com.heartline.shared.sync.Features.MONITOR_ACK) == false -> "Watch confirmation unavailable"
+                            synced -> "Settings synced"
+                            sending -> "Syncing…"
+                            else -> "Could not confirm settings · Retry"
+                        },
+                        retrySync = when {
+                            needsPermission -> ({ openOnWatch("") })
+                            sending || synced || !connected -> null
+                            else -> ({ attempt++ })
+                        },
                         versionName = BuildConfig.VERSION_NAME,
                         watchLink = link,
                         onOpenWatch = { openOnWatch("") },
@@ -472,7 +524,7 @@ fun HeartlineApp(
                 }
                 }
                 composable(Routes.MONITORING_SETUP) {
-                    com.heartline.phone.ui.onboarding.MonitoringSetupRoute(onDone = goBack, onBack = goBack)
+                    com.heartline.phone.ui.onboarding.MonitoringSetupRoute(onDone = goBack, onBack = goBack, editing = true)
                 }
                 composable(Routes.ECG) {
                     val vm: EcgListViewModel = koinViewModel()
