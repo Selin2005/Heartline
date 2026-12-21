@@ -81,6 +81,7 @@ private const val BP_SESSIONS = "bp-sessions"
 
 val phoneModule = module {
     single(APP_SCOPE) { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+    single { com.heartline.phone.emergency.EmergencyCenter(androidContext(), get(), get(), get(), get(), get(APP_SCOPE)) }
     single { HeartlineDatabase.create(androidContext()) }
     single { ErasureQueue(androidContext()) }
     single { PrivacyManager(androidContext(), get(APP_SCOPE), get(), get(), get(), get(), get(), get(), get(), get(), get()) { get() } }
@@ -95,6 +96,7 @@ val phoneModule = module {
     single {
         HeartRepository(
             get(),
+            onStored = { get<com.heartline.phone.emergency.EmergencyCenter>().observe(it) },
             onAlert = { alert -> get<AlertDispatcher>().dispatch(alert.id) },
             onRead = { get<AlertDispatcher>().dismiss(it) },
             onLimits = { limits -> get<SettingsRepository>().saveHeartLimits(limits) },

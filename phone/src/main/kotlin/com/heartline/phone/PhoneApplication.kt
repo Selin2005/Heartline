@@ -60,6 +60,7 @@ class PhoneApplication : Application() {
                 DemoData.seedIfEmpty(get<RecordRepository>(), HeartRepository(get()))
             }
         }
+        scope.launch { get<com.heartline.phone.emergency.EmergencyCenter>().recover() }
         scope.launch { get<com.heartline.phone.notify.AlertDispatcher>().resumePending() }
         get<PhoneStatusPublisher>().start(scope)
         get<WidgetUpdater>().start(scope)

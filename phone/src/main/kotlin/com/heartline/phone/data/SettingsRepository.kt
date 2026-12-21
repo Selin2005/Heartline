@@ -31,6 +31,7 @@ class SettingsRepository(private val context: Context, private val now: () -> Lo
         val HIGH = intPreferencesKey("high_bpm")
         val LOW = intPreferencesKey("low_bpm")
         val ONBOARDED = booleanPreferencesKey("onboarded")
+        val INTRO = intPreferencesKey("introduction_step")
         val DEMO_SEEDED = booleanPreferencesKey("demo_seeded")
         val DEMO_PURGED = booleanPreferencesKey("demo_purged")
         val MONITOR_JSON = stringPreferencesKey("monitor_json")
@@ -116,6 +117,11 @@ class SettingsRepository(private val context: Context, private val now: () -> Lo
             if (it[Keys.AI_ENABLED] == null) it[Keys.AI_ENABLED] = it[Keys.AI_ATTACH_PDF] ?: true
             it[Keys.AI_ATTACH_PDF] = on
         }
+    }
+
+    val introduction = context.settingsStore.data.map { it[Keys.INTRO] ?: 0 }
+    suspend fun step(index: Int) {
+        context.settingsStore.edit { it[Keys.INTRO] = index }
     }
 
     val onboarded: Flow<Boolean> = context.settingsStore.data.map { it[Keys.ONBOARDED] ?: false }

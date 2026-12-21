@@ -132,7 +132,7 @@ private fun RecordSummary.uncertain() = when (this) {
 internal enum class EventCategory(val label: Int) {
     ALL(R.string.events_all), READINGS(R.string.events_readings), MONITORING(R.string.events_monitoring),
     CALIBRATION(R.string.bp_calibration_title), COMPARISONS(R.string.bp_accuracy_title), STANDING(R.string.timeline_stand_probe),
-    UNREAD(R.string.inbox_unread);
+    UNREAD(R.string.inbox_unread), EMERGENCY(R.string.help_history);
 
     fun matches(entry: TimelineEntry) = when (this) {
         ALL -> true
@@ -142,6 +142,7 @@ internal enum class EventCategory(val label: Int) {
         COMPARISONS -> entry.cuff != null
         STANDING -> entry.standProbe != null
         UNREAD -> entry.alert?.read == false
+        EMERGENCY -> false
     }
 }
 
@@ -154,6 +155,7 @@ internal data class HistoryFilter(
 ) : java.io.Serializable {
     fun supports(category: EventCategory) = metric == null || when (category) {
         EventCategory.CALIBRATION, EventCategory.COMPARISONS -> metric == Metric.BLOOD_PRESSURE
+        EventCategory.EMERGENCY -> false
         EventCategory.STANDING -> metric == Metric.HEART_RATE
         EventCategory.MONITORING -> metric == Metric.SPO2
         else -> true

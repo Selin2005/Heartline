@@ -1,6 +1,6 @@
 # Heartline Privacy Policy
 
-**Version 2 · Effective 3 October 2026**
+**Version 3 · Effective with the emergency contacts update**
 
 Heartline is built so that **your health data stays on your devices**. This policy explains what
 Heartline processes, where it is kept, and your choices. It applies to the Heartline phone and
@@ -14,6 +14,11 @@ Play.
 - Your data leaves your devices **only when you choose** to export or share it.
 - The only network request Heartline makes itself is the **update check** in the GitHub version
   (not in the Google Play version), and it sends no personal data.
+
+## Optional emergency contacts
+You can choose up to three trusted people and select the details each may receive. The phone stores contact settings encrypted using Android Keystore. It stores a history of alerts and keeps per-recipient technical results for up to 30 days, cleaned up at startup. Reset removes the directory and history. SMS copies held by recipients, carriers or messaging apps are outside Heartline’s control.
+
+With your permission, the GitHub edition can send separate SMS messages from your default SIM on request or after a 60-second cancellation period. The Play edition opens a draft for you to send. SMS may incur charges and is not end-to-end encrypted. Optional location is requested for help messages only. The GitHub edition can include location while the app is closed if you allow background access. A map link discloses coordinates to the map provider when opened. You can turn sharing off at any time.
 
 ## 1. Data Heartline processes
 | Data | Why | Where it is stored |
@@ -72,6 +77,8 @@ removed before anything is written.
 | Background health data | Health monitoring notices (heart rate, rhythm, blood oxygen, temperature, stress) while you're not using the app |
 | Physical activity | Checking you are still during a measurement |
 | Notifications | Alerts, reminders and update notices |
+| SMS and precise alarms (GitHub only) | Send requested messages and time the cancellation window |
+| Approximate or precise location, optional background location (background on GitHub only) | Include location in selected help messages |
 | Internet, install apps (GitHub version only) | Checking for, downloading and installing updates |
 
 You can revoke any permission in the system settings. The related features stop working.

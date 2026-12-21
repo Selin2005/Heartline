@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Selin and Heartline contributors
 
 package com.heartline.phone.ui.settings
+import com.heartline.phone.emergency.openHelp
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Language
@@ -390,6 +391,12 @@ fun SettingsScreen(
                 }
             }
             SettingsPage.NOTIFICATIONS -> {
+                item {
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    RoundedCard(Modifier.gutter()) {
+                        CardRow("Emergency contacts", subtitle = "SMS alerts, requests for help and practice", leading = { IconBadge(Icons.Rounded.NotificationsActive, colors.heartRate) }, onClick = { ctx.startActivity(ctx.openHelp()) })
+                    }
+                }
                 item { SettingsHint(stringResource(R.string.pref_notices_mode)) }
                 item {
                     RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {

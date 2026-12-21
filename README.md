@@ -83,6 +83,15 @@ SHA-256 checksum: **Settings → Updates**.
 
 All changes are listed in the [changelog](CHANGELOG.md).
 
+## Emergency contacts
+
+Open **Settings → Notifications → Emergency contacts** to configure up to three trusted people.
+Choose which details each person receives and try the simulation before enabling alerts.
+On supported GitHub installations, you can opt into direct SMS from the default SIM. Automatic
+requests give you 60 seconds to cancel. The Play edition opens separate drafts for you to send.
+SMS can incur charges and delivery is never guaranteed. Call local emergency services directly
+in an emergency.
+
 ## Privacy
 There is no account, no server, no analytics and no ads. Health data never leaves your devices
 unless you export or share it. The only network request the app makes is the update check to

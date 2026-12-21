@@ -45,12 +45,13 @@ allow apps to update themselves). The store texts are in
 | Health apps | Category *Health and fitness* / *wellness*; not a medical device; no regulatory clearance claimed |
 | Health permissions | Body sensors and health data: taking measurements the user starts. Background health data (`BODY_SENSORS_BACKGROUND`, `READ_HEALTH_DATA_IN_BACKGROUND`): optional irregular rhythm and heart rate alerts. Record a short video of the feature for the review. |
 | Foreground service | Type `health`: the one-minute background rhythm check on the watch |
-| Exact alarms, SMS, call log, location | Not used |
+| Exact alarms, direct SMS, call log, background location | Absent from the Play manifest. Each draft needs confirmation in the messaging app. |
+| Foreground location | Optional approximate or precise location for a help message the user chooses to compose. The draft can contain coordinates or a map link. |
 
 ### Data safety form
-- **Does the app collect or share user data?** No. All data is processed on the device and never
-  sent to the developer. (Sharing exports to other apps is started by the user and is not
-  "sharing" under Play's definition.)
+- Heartline has no developer endpoint for personal data. Include SMS drafts, selected contacts,
+  optional location and health details when reviewing user-initiated sharing against the current
+  Play Console disclosure requirements. Verify the merged Play manifest before submission.
 - **Is data encrypted in transit?** Not applicable (no transmission to the developer).
 - **Can users request deletion?** Yes: Settings → Delete all data, or uninstall.
 - App activity / diagnostics (*Crash logs*, *Diagnostics*): kept on the device only when the user

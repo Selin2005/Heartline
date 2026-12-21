@@ -323,6 +323,16 @@ private fun AppNavHost(nav: NavHostController, gate: SetupGateViewModel, offline
         composable(Routes.LAUNCHER) {
             when (val state = launcherState) {
                 is LauncherState.Ready -> {
+                    val context = LocalContext.current
+                    val prefs = remember { context.getSharedPreferences("help", 0) }
+                    var guide by remember { mutableStateOf(prefs.getBoolean("guide", false) && !prefs.getBoolean("learned", false)) }
+                    if (guide) {
+                        com.heartline.wear.ui.setup.ContactGuide {
+                            prefs.edit().putBoolean("learned", true).apply()
+                            guide = false
+                        }
+                        return@composable
+                    }
                     // Decided once per visit to the launcher (and at most once a day per reason).
                     val celebrate = remember(state.header.birthday, state.header.next) { launcher.celebrate(state.header) }
                     LauncherScreen(

@@ -336,7 +336,7 @@ class WearScreenshotTest(private val size: String) {
     @Test fun devModeEnd() = shot("dev_mode_end") { DevModeGuideScreen(state = TransformingLazyColumnState(initialAnchorItemIndex = 9)) }
 
     @Test fun setupCheckingPhone() = shot("setup_checking_phone") {
-        CheckingScreen(Icons.Rounded.PhoneAndroid, "Connecting to phone", "Making sure Heartline on your phone and watch know each other.", animate = false)
+        CheckingScreen(Icons.Rounded.PhoneAndroid, "Connecting to phone", "Checking the link…", animate = false)
     }
 
     @Test fun setupNoPhone() = shot("setup_no_phone") { PhoneProblemScreen(LinkStage.NO_DEVICE) }

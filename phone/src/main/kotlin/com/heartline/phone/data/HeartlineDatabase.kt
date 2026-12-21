@@ -4,6 +4,10 @@
 package com.heartline.phone.data
 
 import android.content.Context
+import com.heartline.phone.emergency.Directory
+import com.heartline.phone.emergency.Episode
+import com.heartline.phone.emergency.Receipt
+import com.heartline.phone.emergency.EmergencyDao
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -11,11 +15,12 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [RecordEntity::class, HrMinuteEntity::class, AlertEntity::class, Spo2SampleEntity::class, TempSampleEntity::class, StressSampleEntity::class, BpCalibrationEntity::class, BpValidationEntity::class, Spo2AttemptEntity::class, StandProbeEntity::class, RiseSymptomsEntity::class],
-    version = 14,
+    entities = [RecordEntity::class, HrMinuteEntity::class, AlertEntity::class, Spo2SampleEntity::class, TempSampleEntity::class, StressSampleEntity::class, BpCalibrationEntity::class, BpValidationEntity::class, Spo2AttemptEntity::class, StandProbeEntity::class, RiseSymptomsEntity::class, Directory::class, Episode::class, Receipt::class],
+    version = 15,
     exportSchema = true,
 )
 abstract class HeartlineDatabase : RoomDatabase() {
+    abstract fun emergency(): EmergencyDao
     abstract fun records(): RecordDao
 
     abstract fun heart(): HeartDao
@@ -155,9 +160,17 @@ abstract class HeartlineDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE emergency_contacts (id INTEGER NOT NULL PRIMARY KEY, payload BLOB NOT NULL)")
+                db.execSQL("CREATE TABLE emergency_events (id TEXT NOT NULL PRIMARY KEY, `at` INTEGER NOT NULL, signals TEXT NOT NULL, phase TEXT NOT NULL, revision TEXT NOT NULL, due INTEGER NOT NULL, boot INTEGER NOT NULL, origin TEXT NOT NULL)")
+                db.execSQL("CREATE TABLE emergency_delivery (event TEXT NOT NULL, person TEXT NOT NULL, part INTEGER NOT NULL, status TEXT NOT NULL, PRIMARY KEY(event, person, part))")
+            }
+        }
+
         fun create(context: Context): HeartlineDatabase =
             Room.databaseBuilder(context, HeartlineDatabase::class.java, "heartline.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .build()
 
         fun inMemory(context: Context): HeartlineDatabase =

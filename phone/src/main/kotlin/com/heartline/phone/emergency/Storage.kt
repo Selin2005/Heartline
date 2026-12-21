@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Selin and Heartline contributors
+
+package com.heartline.phone.emergency
+
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Update
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Entity(tableName = "emergency_contacts")
+data class Directory(@PrimaryKey val id: Int = 1, val payload: ByteArray)
+
+@Entity(tableName = "emergency_events")
+data class Episode(
+    @PrimaryKey val id: String,
+    val at: Long,
+    val signals: String,
+    val phase: String,
+    val revision: String,
+    val due: Long,
+    val boot: Int,
+    val origin: String,
+) {
+    fun items() = Json.decodeFromString<List<Signal>>(signals)
+}
+
+@Entity(tableName = "emergency_delivery", primaryKeys = ["event", "person", "part"])
+data class Receipt(val event: String, val person: String, val part: Int, val status: String)
+
+@Dao
+interface EmergencyDao {
+    @Query("SELECT * FROM emergency_contacts LIMIT 1") suspend fun directory(): Directory?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun save(directory: Directory)
+
+    @Query("DELETE FROM emergency_contacts") suspend fun reset()
+
+    @Query("SELECT * FROM emergency_events ORDER BY `at` DESC") fun history(): Flow<List<Episode>>
+
+    @Query("SELECT * FROM emergency_delivery") fun receipts(): Flow<List<Receipt>>
+
+    @Query("SELECT * FROM emergency_events WHERE id=:id") suspend fun event(id: String): Episode?
+
+    @Query("SELECT * FROM emergency_events WHERE phase='Countdown' LIMIT 1")
+    suspend fun pending(): Episode?
+
+    @Query("SELECT * FROM emergency_events WHERE `at` >= :since")
+    suspend fun recent(since: Long): List<Episode>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(e: Episode): Long
+
+    @Update suspend fun update(e: Episode)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun claim(parts: List<Receipt>): List<Long>
+
+    @Query(
+        "UPDATE emergency_delivery SET status=:status WHERE event=:id AND person=:person AND part=:part AND status IN ('Unknown','Sent')"
+    )
+    suspend fun result(id: String, person: String, part: Int, status: String)
+
+    @Query(
+        "DELETE FROM emergency_delivery WHERE event IN (SELECT id FROM emergency_events WHERE `at` < :before)"
+    )
+    suspend fun prune(before: Long)
+
+    @Query("DELETE FROM emergency_events") suspend fun clear()
+}
+
+object Vault {
+    private const val ALIAS = "heartline.contacts.v1"
+
+    private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    fun erase() = store().deleteEntry(ALIAS)
+
+    private fun key(create: Boolean): SecretKey {
+        (store().getKey(ALIAS, null) as? SecretKey)?.let {
+            return it
+        }
+        check(create)
+        val spec =
+            KeyGenParameterSpec.Builder(
+                    ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build()
+        return KeyGenerator.getInstance("AES", "AndroidKeyStore").apply { init(spec) }.generateKey()
+    }
+
+    fun seal(p: Protection): Directory {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key(true))
+        return Directory(
+            payload = cipher.iv + cipher.doFinal(Json.encodeToString(p).encodeToByteArray())
+        )
+    }
+
+    fun open(d: Directory?): Protection {
+        val b = d?.payload ?: return Protection()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, b, 0, 12))
+        return Json.decodeFromString(cipher.doFinal(b, 12, b.size - 12).decodeToString())
+    }
+}

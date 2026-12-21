@@ -57,6 +57,7 @@ class PrivacyManager(
         val reading = record.summary as? RecordSummary.BloodPressure
         val request = Erasure(UUID.randomUUID().toString(), EraseScope.RECORD, System.currentTimeMillis(), id, reading?.sessionId)
         if (reading != null) {
+            org.koin.mp.KoinPlatform.getKoin().get<com.heartline.phone.emergency.EmergencyCenter>().removeReading(id)
             bp.deleteReading(id, record.entity.startedAtMs, reading.sessionId)
             database.heart().deleteReadingAlerts(id)
             notifications.cancel("bp-$id", 0)
@@ -95,6 +96,7 @@ class PrivacyManager(
 
     private suspend fun clearHistory(kind: EraseScope) {
         val request = Erasure(UUID.randomUUID().toString(), kind, System.currentTimeMillis())
+        org.koin.mp.KoinPlatform.getKoin().get<com.heartline.phone.emergency.EmergencyCenter>().erase(kind == EraseScope.RESET)
         val alerts = heart.alerts.first()
         clearExports()
         records.deleteAll()

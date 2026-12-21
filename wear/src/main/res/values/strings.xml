@@ -315,7 +315,7 @@
     <string name="opened_on_phone">Continue on your phone.</string>
     <string name="open_on_phone_failed">Couldn\'t reach your phone.</string>
     <string name="link_checking_title">Connecting to phone</string>
-    <string name="link_checking_body">Making sure Heartline on your phone and watch know each other.</string>
+    <string name="link_checking_body">Checking the link…</string>
     <string name="link_no_phone_title">Phone not connected</string>
     <string name="link_no_phone_body">Heartline needs its phone app. Turn on Bluetooth on your phone and keep it close.</string>
     <string name="link_app_missing_title">Install Heartline on phone</string>
@@ -332,7 +332,7 @@
     <string name="setup_permissions_title">Allow sensor access</string>
     <string name="setup_permissions_body">Heartline needs permission to read heart rate and other health sensors.</string>
     <string name="setup_checking_sensors_title">Checking sensors</string>
-    <string name="setup_checking_sensors_body">Talking to Health Platform (Health Sensor Service).</string>
+    <string name="setup_checking_sensors_body">Checking access…</string>
     <string name="offline_banner">Phone away · syncs later</string>
     <string name="bp_waiting_phone_title">Calibration</string>
     <string name="bp_waiting_phone_body">Start the round on your phone. The watch begins measuring by itself.</string>
@@ -455,4 +455,6 @@
     <string name="diag_logs_hint">Change and export them in Heartline on your phone: Settings → Help &amp; diagnostics.</string>
     <string name="watch_oxygen_recheck">Rest and repeat while still. If it stays low, seek medical advice. For severe symptoms, seek emergency help now.</string>
     <string name="body_verify_inputs">Check height and weight before comparing this estimate.</string>
+    <string name="help_label">Request help</string>
+    <string name="help_description">Ask your phone to contact trusted people by SMS</string>
 </resources>

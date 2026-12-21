@@ -26,6 +26,11 @@ class PhoneSyncService : WearableListenerService() {
     private val scope: CoroutineScope by inject(APP_SCOPE)
 
     override fun onMessageReceived(event: MessageEvent) {
+        if (event.path == "/hl/v1/help") {
+            val command = event.data.decodeToString()
+            scope.launch { org.koin.mp.KoinPlatform.getKoin().get<com.heartline.phone.emergency.EmergencyCenter>().command(command) }
+            return
+        }
         val envelope = Envelope(event.path, event.data)
         scope.launch {
             transport.deliver(envelope)

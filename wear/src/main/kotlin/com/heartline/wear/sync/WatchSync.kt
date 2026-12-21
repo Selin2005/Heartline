@@ -62,6 +62,10 @@ class WatchSyncService : WearableListenerService() {
     private val scope: CoroutineScope by inject(APP_SCOPE)
 
     override fun onMessageReceived(event: MessageEvent) {
+        if (event.path == "/hl/v1/help") {
+            com.heartline.wear.HelpActivity.receive(this, event.data.decodeToString())
+            return
+        }
         val envelope = Envelope(event.path, event.data)
         scope.launch {
             transport.deliver(envelope)

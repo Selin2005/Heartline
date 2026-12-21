@@ -342,6 +342,7 @@ fun HeartlineApp(
                         today = {
                             TodayCard(onMeasure = measure, onRecord = showRecord, onSetup = { navController.navigate(Routes.SETTINGS) })
                             NotificationOptIn { navController.navigate(Routes.NOTIFICATIONS) }
+                            com.heartline.phone.emergency.ContactReminder()
                         },
                         versionMismatch = updatePrefs?.watchVersion?.takeIf { it != BuildConfig.VERSION_NAME }?.let { it to BuildConfig.VERSION_NAME },
                         updateReady = updatePrefs?.ready?.version?.takeIf { it != BuildConfig.VERSION_NAME },

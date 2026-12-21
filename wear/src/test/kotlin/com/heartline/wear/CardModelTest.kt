@@ -70,7 +70,8 @@ class CardModelTest {
         val android = "http://schemas.android.com/apk/res/android"
         val services = doc.getElementsByTagName("service")
         val cards = (0 until services.length).map { services.item(it) as org.w3c.dom.Element }.filter { it.getAttributeNS(android, "name").endsWith("TileService") }
-        assertEquals(9, cards.size)
+        assertEquals(10, cards.size)
+        assertTrue(cards.any { it.getAttributeNS(android, "name") == ".tile.HelpTileService" })
         cards.forEach { s ->
             val name = s.getAttributeNS(android, "name")
             val actions = s.getElementsByTagName("action").let { a -> (0 until a.length).map { (a.item(it) as org.w3c.dom.Element).getAttributeNS(android, "name") } }

@@ -498,8 +498,8 @@
     <string name="settings_version">Version %1$s</string>
 
     <!-- Onboarding -->
-    <string name="onboarding_title">Your heart, on your wrist</string>
-    <string name="onboarding_body">Record an ECG, estimate your blood pressure and keep an eye on your rhythm with your Galaxy Watch.</string>
+    <string name="onboarding_title">Your health,\ncloser than ever.</string>
+    <string name="onboarding_body">Follow your heart rhythm, understand your measurements and stay connected to people you trust.</string>
     <string name="onboarding_point_ecg">30-second ECG with rhythm check</string>
     <string name="onboarding_point_bp">Blood pressure with cuff calibration</string>
     <string name="onboarding_point_irn">Background irregular rhythm notifications</string>
@@ -856,7 +856,7 @@
     <!-- Terms, privacy and about -->
     <string name="terms_title">Before you start</string>
     <string name="terms_updated_title">We\'ve updated our terms</string>
-    <string name="terms_body">Heartline is a wellness app, not a medical device. Please read how it works, what it can\'t do, and how your data stays on your devices.</string>
+    <string name="terms_body">Heartline stores your health data on your devices. You choose which details to share and who receives them.</string>
     <string name="terms_read">Tap to read</string>
     <string name="terms_check_terms">I\'m 18 or older and accept the Terms of Use</string>
     <string name="terms_check_privacy">I\'ve read the Privacy Policy</string>
@@ -1090,4 +1090,5 @@
     <string name="bp_round_again">The watch couldn\'t record a steady round. Sit still, arm resting at heart level, and take it again.</string>
     <string name="measure_issue_other">Something went wrong</string>
     <string name="measure_issue_other_body">Try again, or measure on the watch.</string>
+    <string name="help_history">Emergency alerts</string>
 </resources>

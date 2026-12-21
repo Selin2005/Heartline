@@ -80,10 +80,10 @@ enum class CardSize {
 }
 
 /** A card's data comes from the watch's own stores; [sample] replaces it for previews and tests. */
-abstract class HeartlineCard(private val kind: CardKind, private val sample: TileData? = null) : GlanceWearWidget() {
+abstract class HeartlineCard(private val kind: CardKind, private val sample: TileData? = null, private val help: Boolean = false) : GlanceWearWidget() {
     override suspend fun provideWidgetData(context: Context, params: WearWidgetParams): WearWidgetData {
         val data = sample ?: runCatching { KoinPlatform.getKoin().get<TileDataLoader>().load() }.getOrNull() ?: TileData(null, null, null, null)
-        val model = CardModels.of(context, kind, data)
+        val model = if (help) CardModel(kind, Metric.HEART_RATE, "Request help", "SOS", status = "Confirm on watch", route = "help") else CardModels.of(context, kind, data)
         val icons = Metric.entries.associateWith { ImageVector.vectorResource(null, context.resources, TileIcons.card(it)).toRemoteImageVector() }
         val size = CardSize.of(params.containerType)
         return WearWidgetDocument(background = WearWidgetBrush.color(Color(CardColors.BACKGROUND).rc)) {
@@ -98,7 +98,7 @@ abstract class HeartlineCard(private val kind: CardKind, private val sample: Til
             PendingIntent.getActivity(
                 context,
                 route.hashCode(),
-                Intent(context, MainActivity::class.java)
+                Intent(context, if (route == "help") com.heartline.wear.HelpActivity::class.java else MainActivity::class.java)
                     .putExtra(MainActivity.EXTRA_ROUTE, EntryLinks.tag(route, EntrySource.TILE))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -330,3 +330,10 @@ class QuickMeasureTileService : GlanceWearWidgetService() {
 
 /** Every card, for updates. */
 internal val ALL_CARDS: List<() -> GlanceWearWidget> = listOf(::HeartCard, ::BpCard, ::EcgCard, ::Spo2Card, ::StressCard, ::BodyCard, ::TodayCard, ::WellnessCard, ::MeasureCard).map { f -> { f(null) } }
+
+class HelpCard : HeartlineCard(CardKind.HEART, help = true)
+
+@AssociateWithGlanceWearWidget(HelpCard::class)
+class HelpTileService : GlanceWearWidgetService() {
+    override val widget: GlanceWearWidget = HelpCard()
+}

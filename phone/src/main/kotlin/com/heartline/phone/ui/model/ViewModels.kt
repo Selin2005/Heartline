@@ -217,6 +217,9 @@ class WatchLinkViewModel(private val opener: WatchOpener, status: PhoneStatusPub
 }
 
 class OnboardingViewModel(private val settings: SettingsRepository) : ViewModel() {
+    val step = settings.introduction.map<Int, Int?> { it }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    fun move(index: Int) = viewModelScope.launch { settings.step(index) }
+
     val onboarded: StateFlow<Boolean?> = settings.onboarded.map<Boolean, Boolean?> { it }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Null while loading; the accepted terms version otherwise (0 = never accepted). */

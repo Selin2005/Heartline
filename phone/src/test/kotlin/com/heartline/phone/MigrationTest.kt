@@ -184,6 +184,17 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migrate14To15StartsWithNoContacts() {
+        helper.createDatabase(DB, 14).close()
+        helper.runMigrationsAndValidate(DB, 15, true, HeartlineDatabase.MIGRATION_14_15).use { db ->
+            db.query("SELECT COUNT(*) FROM emergency_contacts").use { c ->
+                c.moveToFirst()
+                assertEquals(0, c.getInt(0))
+            }
+        }
+    }
+
     private companion object {
         const val DB = "migration-test.db"
     }

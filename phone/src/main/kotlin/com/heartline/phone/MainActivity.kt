@@ -58,11 +58,13 @@ class MainActivity : ComponentActivity() {
                 val acceptedTerms by onboarding.acceptedTerms.collectAsStateWithLifecycle()
                 val monitoringSetup by onboarding.monitoringSetup.collectAsStateWithLifecycle()
                 val terms = acceptedTerms
+                val step by onboarding.step.collectAsStateWithLifecycle()
                 when {
-                    onboarded == null || terms == null || monitoringSetup == null -> Unit
+                    onboarded == null || terms == null || monitoringSetup == null || step == null -> com.heartline.phone.ui.onboarding.Splash()
+                    terms == 0 && step == 0 && onboarded == false -> com.heartline.phone.ui.onboarding.OnboardingScreen { onboarding.move(1) }
                     // Before anything else, and again whenever the terms change.
                     terms < AppInfo.TERMS_VERSION -> TermsGate(updated = terms > 0, onAccept = onboarding::acceptTerms, onDecline = ::finish)
-                    onboarded == false -> OnboardingFlow(onFinished = onboarding::finish)
+                    onboarded == false -> OnboardingFlow(step!!.coerceIn(1, 6), onboarding::move, onboarding::finish)
                     // Once after an update that asks something new: until answered, monitoring runs as it was.
                     monitoringSetup != null && monitoringSetup!! < com.heartline.shared.hr.MonitorSettings.SETUP_VERSION ->
                         com.heartline.phone.ui.onboarding.MonitoringSetupRoute(onDone = {})

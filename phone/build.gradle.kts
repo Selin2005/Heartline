@@ -15,6 +15,7 @@ android {
 
     defaultConfig {
         // The in-app GitHub updater; off in the "play" build type.
+        buildConfigField("boolean", "DIRECT_SMS", "true")
         buildConfigField("boolean", "UPDATER", "true")
         // Same applicationId as :wear — required by the Wearable Data Layer.
         applicationId = "io.github.selin2005.heartline"
@@ -80,6 +81,7 @@ android {
         create("play") {
             initWith(getByName("release"))
             matchingFallbacks += "release"
+            buildConfigField("boolean", "DIRECT_SMS", "false")
             buildConfigField("boolean", "UPDATER", "false")
         }
     }

@@ -101,7 +101,7 @@ fun TermsScreen(
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
         ) {
-            Spacer(Modifier.height(32.dp))
+            com.heartline.phone.ui.onboarding.Illustration(com.heartline.phone.ui.onboarding.Scene.SHIELD, 116)
             Text(
                 stringResource(if (updated) R.string.terms_updated_title else R.string.terms_title),
                 style = MaterialTheme.typography.displaySmall,
@@ -123,6 +123,13 @@ fun TermsScreen(
                     subtitle = stringResource(R.string.terms_read),
                     leading = { IconBadge(Icons.Rounded.PrivacyTip, colors.primary) },
                     onClick = { onRead(BundledDoc.PRIVACY) },
+                    showDivider = true,
+                )
+                CardRow(
+                    stringResource(R.string.settings_disclaimer),
+                    subtitle = stringResource(R.string.terms_read),
+                    leading = { IconBadge(Icons.Rounded.PrivacyTip, colors.primary) },
+                    onClick = { onRead(BundledDoc.DISCLAIMER) },
                 )
             }
             Spacer(Modifier.height(16.dp))

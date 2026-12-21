@@ -173,6 +173,7 @@ private fun Body(text: String) {
 @Composable
 private fun MonitoringPage(choice: Boolean?, onBack: (() -> Unit)?, onChoose: (Boolean) -> Unit) {
     ReachabilityScaffold(title = stringResource(R.string.setup_monitoring_title), subtitle = stringResource(R.string.setup_required), onBack = onBack) {
+        item { Illustration(Scene.MONITOR, 146) }
         item { Body(stringResource(R.string.setup_monitoring_body)) }
         item { Spacer(Modifier.height(20.dp)) }
         item {

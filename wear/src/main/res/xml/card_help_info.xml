@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<wearwidget-provider
+    description="@string/help_description"
+    group="heartline_help"
+    icon="@drawable/ic_heart"
+    label="@string/help_label"
+    preferredType="SMALL">
+    <container
+        type="SMALL"
+        previewImage="@drawable/ic_heart" />
+    <container
+        type="LARGE"
+        previewImage="@drawable/ic_heart" />
+</wearwidget-provider>

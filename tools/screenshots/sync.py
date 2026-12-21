@@ -44,6 +44,8 @@ PHONE = [
     ("onboarding", "Onboarding", "First launch: terms, welcome, profile and connecting the watch.", [
         ("terms", "Terms of Use and Privacy Policy, accepted before anything else"),
         ("onboarding", "Welcome"),
+        ("emergency_circle", "Trusted contacts"),
+        ("emergency_practice", "Practice cancellation"),
         ("profile", "Your profile"),
         ("profile_errors", "Profile with errors shown under each field"),
         ("profile_prefer_not_to_say", "Profile: sex not given"),

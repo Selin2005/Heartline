@@ -8,6 +8,8 @@ First launch: terms, welcome, profile and connecting the watch.
 |---|:-:|:-:|
 | **Terms of Use and Privacy Policy, accepted before anything else** | <img src="terms_light.png" width="240" alt=""> | <img src="terms_dark.png" width="240" alt=""> |
 | **Welcome** | <img src="onboarding_light.png" width="240" alt=""> | <img src="onboarding_dark.png" width="240" alt=""> |
+| **Trusted contacts** | <img src="emergency_circle_light.png" width="240" alt=""> | <img src="emergency_circle_dark.png" width="240" alt=""> |
+| **Practice cancellation** | <img src="emergency_practice_light.png" width="240" alt=""> | <img src="emergency_practice_dark.png" width="240" alt=""> |
 | **Your profile** | <img src="profile_light.png" width="240" alt=""> | <img src="profile_dark.png" width="240" alt=""> |
 | **Profile with errors shown under each field** | <img src="profile_errors_light.png" width="240" alt=""> | <img src="profile_errors_dark.png" width="240" alt=""> |
 | **Profile: sex not given** | <img src="profile_prefer_not_to_say_light.png" width="240" alt=""> | <img src="profile_prefer_not_to_say_dark.png" width="240" alt=""> |

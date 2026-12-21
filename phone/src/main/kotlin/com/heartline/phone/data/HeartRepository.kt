@@ -46,6 +46,7 @@ class HeartRepository(
     private val settings: suspend () -> MonitorSettings = { MonitorSettings() },
     private val age: suspend () -> Int? = { null },
     private val symptomTimes: suspend (fromMs: Long) -> List<Long> = { emptyList() },
+    private val onStored: suspend (HealthAlert) -> Unit = {},
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) : HeartDataSink {
@@ -170,6 +171,7 @@ class HeartRepository(
             ),
         )
         HLog.i("Heartline/Alert", "stored=${row != -1L} watchPosted=${alert.watchPosted}")
+        if (row != -1L) onStored(alert)
         if (row != -1L && !delivered) onAlert(alert)
     }
 

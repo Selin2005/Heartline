@@ -270,3 +270,33 @@ Report reproduction steps and app versions only. Never post diagnostic archives 
     Send what you found with the
     [Device report](https://github.com/selin2005/heartline/issues/new?template=device_report.yml)
     form, so your watch gets a row in [TESTED_DEVICES.md](TESTED_DEVICES.md).
+
+## 5. Emergency contacts and setup
+
+Run these checks using a dedicated test profile. Keep direct SMS off for simulated data.
+Never try to trigger a health alert by changing your own breathing, medication or activity.
+
+- On a fresh install, check the welcome artwork, consent gate, profile validation and watch
+  discovery in both themes. Close the app between steps. Reopen it and verify the last saved
+  step. Skip monitoring and contact setup. Confirm that no SMS or location prompt appeared.
+- Update a configured phone and watch together. Accept the revised terms. Check that the
+  existing profile, measurements and monitoring choices remain and SMS is still off.
+- In **Settings → Notifications → Emergency contacts**, add a consenting test number. Verify
+  duplicate rejection and the three-contact limit. Compare English and Persian previews, the
+  SMS part count and per-person overrides. Decline location access and check that setup can
+  continue. Review approximate, precise and background access separately.
+- Choose **Try a simulation**. Cancel from the phone and then the watch in separate runs. Check
+  that the other device stops counting down. Leave a third simulation to expire. No message
+  should appear in the messaging app or carrier activity. Disconnect the watch during a fourth
+  attempt. A disconnected watch must never confirm cancellation.
+- On Play, review a draft for one person at a time. Discard each draft. Confirm that no SMS
+  is sent on a timer and no delivery is recorded by Heartline.
+- On GitHub, verify the default SIM and test loss of SMS, notification and exact alarm access.
+  Changing the default SIM should require reconfirmation. Test a locked phone and battery saver.
+  Record OS version, battery policy and whether exact alarms were available.
+- **Only with separate permission for a real SMS**, use the test action with a consenting
+  recipient and no other active contacts. Check carrier charges first. Confirm the test label,
+  recipient and activity status. Lack of a carrier report must never produce a delivered label.
+- Check **Hostory → Emergency alerts**, clear health history and verify that contacts remain.
+  On a disposable test profile only, verify that a full reset removes the directory as well.
+  Exclude contact details, real health values, message bodies and coordinates from bug reports.

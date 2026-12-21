@@ -1,6 +1,6 @@
 # Heartline Terms of Use
 
-**Version 2 · Effective 3 October 2026**
+**Version 3 · Effective with the emergency contacts update**
 
 These Terms of Use ("Terms") apply to the Heartline apps for Android phones and Wear OS watches
 ("Heartline" or "the app"), published by Selin ("we", "us") at
@@ -47,6 +47,9 @@ Heartline's source code is free software, licensed under the
 the AGPL gives you over the code. The Heartline name, logo and icon are covered by the
 [trademark policy](../TRADEMARK.md). Third-party components keep their own licenses
 ([THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)).
+
+## Optional SMS alerts
+Only add trusted contacts who agree to receive messages. If you enable automatic SMS, selected alerts may trigger messages after 60 seconds without further confirmation. Check your recipients, default SIM, permissions and message details. Standard SMS charges may apply. Alerts can be inaccurate, late or missed. Neither delivery nor a response is guaranteed. This feature does not contact emergency services.
 
 ## 5. Updates and beta versions
 We may change, update, suspend or discontinue Heartline or any feature at any time, without

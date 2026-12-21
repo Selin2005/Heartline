@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -138,6 +139,12 @@ private fun LauncherList(
             }
             item {
                 LauncherButton(Icons.Rounded.History, WearColors.onSurfaceVariant, stringResource(R.string.history), onHistory)
+            }
+            item {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                LauncherButton(Icons.Rounded.Favorite, WearColors.warn, "Request help") {
+                    context.startActivity(android.content.Intent(context, com.heartline.wear.HelpActivity::class.java))
+                }
             }
             item {
                 LauncherButton(Icons.Rounded.Settings, WearColors.onSurfaceVariant, stringResource(R.string.settings), onSettings)

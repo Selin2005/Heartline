@@ -1,0 +1,862 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Selin and Heartline contributors
+
+package com.heartline.phone.emergency
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.Settings
+import android.telephony.PhoneNumberUtils
+import android.telephony.SmsMessage
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.heartline.phone.BuildConfig
+import com.heartline.phone.ui.components.PillButton
+import com.heartline.phone.ui.components.TonalPillButton
+import com.heartline.phone.ui.theme.AppTheme
+import com.heartline.phone.ui.theme.HeartlineTheme
+import java.text.DateFormat
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
+
+class EmergencyActivity : ComponentActivity() {
+    private val center: EmergencyCenter by inject()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        setContent {
+            AppTheme { EmergencyScreen(center, intent.getBooleanExtra("history", false), ::finish) }
+        }
+    }
+}
+
+@Composable
+private fun Panel(body: @Composable ColumnScope.() -> Unit) {
+    val c = HeartlineTheme.colors
+    Surface(
+        Modifier.fillMaxWidth(),
+        RoundedCornerShape(24.dp),
+        color = c.surface,
+        contentColor = c.onBackground,
+        shadowElevation = if (c.isDark) 0.dp else 3.dp,
+    ) {
+        Column(
+            Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = body,
+        )
+    }
+}
+
+@Composable
+private fun Option(label: String, on: Boolean, change: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { change(!on) }.heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f))
+        Checkbox(on, { change(it) })
+    }
+}
+
+@Composable
+private fun Heading(label: String) = Text(label, style = MaterialTheme.typography.titleMedium)
+
+@Composable
+private fun Entry(title: String, value: String, update: (String) -> Unit) {
+    OutlinedTextField(
+        value,
+        { update(it.take(160)) },
+        Modifier.fillMaxWidth(),
+        label = { Text(title) },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+    )
+}
+
+@Composable
+private fun FieldsEditor(f: Fields, persian: Boolean, change: (Fields) -> Unit) {
+    val context = LocalContext.current
+    val grant =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
+    fun location(next: Fields) {
+        if (next.needsLocation && !context.allowed(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+            grant.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                )
+            )
+        }
+        change(next)
+    }
+    Panel {
+        Heading("What can this person see?")
+        Text("Selected details may reveal health information. SMS is not end-to-end encrypted.")
+        Option("Preferred name", f.name) { change(f.copy(name = it)) }
+        Option("Age", f.age) { change(f.copy(age = it)) }
+        Option("Date and time", f.time) { change(f.copy(time = it)) }
+        Option("Alert type", f.type) { change(f.copy(type = it)) }
+        Option("Measurement value", f.value) { change(f.copy(value = it)) }
+        Option("Heartline assessment", f.assessment) { change(f.copy(assessment = it)) }
+        Text("Location is requested only for help. If unavailable, the message goes without it.")
+        Option("Coordinates", f.location) { location(f.copy(location = it)) }
+        Option("Map link", f.link) { location(f.copy(link = it)) }
+        Entry("Personal note (optional)", f.note) { change(f.copy(note = it)) }
+    }
+    Panel {
+        Heading("Sample message")
+        val sample =
+            message(
+                Contact(persian = persian),
+                f,
+                listOf(Signal(Trigger.HIGH, "142 bpm")),
+                System.currentTimeMillis(),
+                "Alex",
+                32,
+                Point("0.0,0.0", System.currentTimeMillis(), 50),
+            )
+        Text(sample)
+        Text(
+            "About ${SmsMessage.calculateLength(sample, false)[0]} SMS parts · Carrier charges may apply"
+        )
+    }
+}
+
+@Composable
+private fun EditContact(person: Contact, p: Protection, done: (Protection) -> Unit) {
+    val ctx = LocalContext.current
+    var a by remember { mutableStateOf(person) }
+    var consent by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val pick =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result
+            ->
+            result.data?.data?.let { uri ->
+                runCatching {
+                    ctx.contentResolver
+                        .query(uri, arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER), null, null, null)
+                        ?.use {
+                            if (it.moveToFirst())
+                                a =
+                                    a.copy(
+                                        name = it.getString(0).orEmpty(),
+                                        number = it.getString(1).orEmpty(),
+                                    )
+                        }
+                }
+            }
+        }
+    val number = PhoneNumberUtils.normalizeNumber(a.number)
+    val rawValid = a.number.trim().matches(Regex("[+][0-9 ()-]+"))
+    val valid =
+        rawValid &&
+            number.matches(Regex("[+][1-9][0-9]{7,14}")) &&
+            !number.startsWith("+1900") &&
+            !number.startsWith("+449") &&
+            !number.startsWith("+979") &&
+            p.contacts.none { it.id != a.id && it.number == number }
+    Panel {
+        TonalPillButton(
+            "Choose from contacts",
+            { runCatching { pick.launch(Intent(Intent.ACTION_PICK, Phone.CONTENT_URI)) } },
+        )
+        Entry("Name", a.name) { a = a.copy(name = it) }
+        Entry("Number with country code", a.number) {
+            a =
+                a.copy(
+                    number =
+                        it.map { ch -> ch.digitToIntOrNull()?.digitToChar() ?: ch }.joinToString("")
+                )
+        }
+        if (!valid)
+            Text("Use a unique personal mobile number starting with + and the country code.")
+        Entry("Relationship (optional)", a.relation) { a = a.copy(relation = it) }
+        Option("Active", a.active) { a = a.copy(active = it) }
+        Option("پیام فارسی", a.persian) { a = a.copy(persian = it) }
+        Option("Use shared message settings", a.fields == null) {
+            a = a.copy(fields = if (it) null else p.defaults)
+        }
+    }
+    a.fields?.let { FieldsEditor(it, a.persian) { x -> a = a.copy(fields = x) } }
+    Option("This person agreed to receive my alerts", consent) { consent = it }
+    val others = p.contacts.filterNot { it.id == person.id }
+    PillButton(
+        "Save contact",
+        { done(p.copy(contacts = others + a.copy(number = number, name = a.name.trim()))) },
+        enabled = valid && consent && a.name.isNotBlank(),
+    )
+    if (person in p.contacts) {
+        TonalPillButton(
+            if (deleting) "Confirm removal" else "Remove contact",
+            { if (deleting) done(p.copy(contacts = others)) else deleting = true },
+        )
+    }
+}
+
+@Composable
+internal fun Countdown(
+    title: String,
+    due: Long,
+    simulation: Boolean,
+    cancel: () -> Unit,
+    send: () -> Unit,
+) {
+    val color = HeartlineTheme.colors.statusAlert
+    var remaining by remember(due) { mutableLongStateOf(due - SystemClock.elapsedRealtime()) }
+    LaunchedEffect(due) {
+        while (remaining > 0) {
+            delay(200)
+            remaining = due - SystemClock.elapsedRealtime()
+        }
+        if (simulation) cancel()
+    }
+    Panel {
+        Heading(if (simulation) "Simulation · No SMS will be sent" else title)
+        Box(
+            Modifier.size(164.dp).align(Alignment.CenterHorizontally),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize().padding(8.dp)) {
+                drawCircle(color.copy(alpha = 0.1f))
+                drawArc(
+                    color,
+                    -90f,
+                    360f * (remaining / 60000f).coerceIn(0f, 1f),
+                    false,
+                    style = Stroke(6.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+            Text(
+                "${(remaining + 999).coerceAtLeast(0) / 1000}s",
+                style = MaterialTheme.typography.displaySmall,
+            )
+        }
+        Text(
+            if (simulation) "Practice cancelling a request for help."
+            else "Your contacts will receive individual messages."
+        )
+        PillButton("I'm okay", cancel)
+        if (!simulation) TonalPillButton("Send help now", send)
+    }
+}
+
+@Composable
+internal fun ActivityLog(
+    events: List<Episode>,
+    receipts: List<Receipt>,
+    p: Protection,
+    select: (Episode) -> Unit,
+) {
+    if (events.isEmpty()) Text("No emergency alerts in this period.")
+    for (e in events) {
+        Panel {
+            Heading(e.items().joinToString { it.kind.label + " " + it.value })
+            Text(DateFormat.getDateTimeInstance().format(java.util.Date(e.at)))
+            Text("${e.origin} · ${e.phase}")
+            receipts
+                .filter { it.event == e.id }
+                .groupBy { it.person }
+                .forEach { (id, parts) ->
+                    val person = p.contacts.find { it.id == id }?.name ?: "Removed contact"
+                    Text("$person · ${combinedStatus(parts)}")
+                }
+            if (
+                e.phase == "Manual only" &&
+                    e.revision == p.revision &&
+                    e.items().first().kind !in listOf(Trigger.SAFE, Trigger.TEST)
+            ) {
+                TonalPillButton("Prepare individual messages", { select(e) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val c = HeartlineTheme.colors
+    var config by remember { mutableStateOf<Protection?>(null) }
+    var status by remember { mutableStateOf("") }
+    var page by remember { mutableStateOf(if (history) "Recent activity" else "") }
+    var editor by remember { mutableStateOf(Contact()) }
+    var defaults by remember { mutableStateOf(Fields()) }
+    var simulation by remember { mutableLongStateOf(0) }
+    var confirmingId by remember { mutableStateOf<String?>(null) }
+    val practice by center.practice.collectAsState()
+    LaunchedEffect(practice) {
+        if (practice == null && simulation > 0) {
+            simulation = 0
+            status = "Practice complete · Nothing sent"
+        }
+    }
+    var confirm by remember { mutableStateOf<Trigger?>(null) }
+    var manual by remember { mutableStateOf<Episode?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var revision by remember { mutableIntStateOf(0) }
+    val events by remember { center.dao.history() }.collectAsState(emptyList())
+    val receipts by remember { center.dao.receipts() }.collectAsState(emptyList())
+    val pending = events.find { it.phase == "Countdown" }
+    val permission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            revision++
+        }
+    LifecycleResumeEffect(Unit) {
+        revision++
+        onPauseOrDispose {}
+    }
+    LaunchedEffect(revision) {
+        runCatching { center.config() }
+            .onSuccess { config = it }
+            .onFailure {
+                status = "Could not unlock contacts. Try again after unlocking your phone."
+            }
+    }
+    fun save(next: Protection) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            runCatching { center.save(next) }
+                .onSuccess {
+                    config = it
+                    page = ""
+                    status = "Saved"
+                }
+                .onFailure { status = "Unable to save. Check device security." }
+            busy = false
+        }
+    }
+    fun back() {
+        when {
+            simulation > 0 -> center.finishPractice()
+            manual != null -> manual = null
+            page.isNotEmpty() -> page = ""
+            else -> finish()
+        }
+    }
+    BackHandler { back() }
+    if (page == "Explore" && pending == null) {
+        com.heartline.phone.ui.onboarding.ExploreHeartline { page = "" }
+        return
+    }
+    Surface(Modifier.fillMaxSize(), color = c.background, contentColor = c.onBackground) {
+        Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                Heading(page.ifEmpty { "Emergency contacts" })
+            }
+            key(page, pending?.id, manual, simulation) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (status.isNotBlank()) Text(status, color = c.onSurfaceVariant)
+                    val p = config ?: return@Column
+                    val direct = ctx.direct(p)
+                    val auto = direct && ctx.exact() && ctx.alertable()
+                    val needsLocation = p.active.any { (it.fields ?: p.defaults).needsLocation }
+                    val last =
+                        events.firstOrNull {
+                            it.phase in listOf("Submitted", "Check delivery") &&
+                                it.items().first().kind !in listOf(Trigger.SAFE, Trigger.TEST)
+                        }
+                    if (pending != null) {
+                        Countdown(
+                            pending.items().joinToString { "${it.kind.label} ${it.value}" },
+                            pending.due,
+                            false,
+                            { scope.launch { center.cancel(pending.id) } },
+                            {
+                                confirmingId = pending.id
+                                confirm = Trigger.SOS
+                            },
+                        )
+                        return@Column
+                    }
+                    if (simulation > 0) {
+                        Countdown(
+                            "High heart rate",
+                            simulation,
+                            true,
+                            { center.finishPractice() },
+                            {},
+                        )
+                        return@Column
+                    }
+                    manual?.let { e ->
+                        Heading("Send separately · Confirm in Messages")
+                        p.active.forEach { a ->
+                            TonalPillButton(
+                                "Compose for ${a.name}",
+                                {
+                                    scope.launch {
+                                        val point =
+                                            if ((a.fields ?: p.defaults).needsLocation)
+                                                ctx.position()
+                                            else null
+                                        val body = center.text(e, p, a, point)
+                                        runCatching {
+                                                ctx.startActivity(
+                                                    Intent(
+                                                            Intent.ACTION_SENDTO,
+                                                            Uri.fromParts("smsto", a.number, null),
+                                                        )
+                                                        .putExtra("sms_body", body)
+                                                )
+                                            }
+                                            .onFailure { status = "No messaging app available" }
+                                    }
+                                },
+                            )
+                        }
+                        return@Column
+                    }
+                    when (page) {
+                        "Contact" -> EditContact(editor, p, ::save)
+                        "Message contents" -> {
+                            FieldsEditor(defaults, false) { defaults = it }
+                            PillButton(
+                                "Save message settings",
+                                { save(p.copy(defaults = defaults)) },
+                            )
+                        }
+                        "Recent activity" -> ActivityLog(events, receipts, p) { manual = it }
+                        else -> {
+                            Panel {
+                                val state =
+                                    when {
+                                        !p.ready -> "Off"
+                                        !auto -> "Manual only"
+                                        p.triggers.isEmpty() -> "SOS only"
+                                        else -> "Ready"
+                                    }
+                                Text(
+                                    state,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = if (auto && p.ready) c.statusNormal else c.onBackground,
+                                )
+                                Text(
+                                    "For trusted contacts only. In an emergency, call local emergency services. Carrier charges may apply. Delivery is not guaranteed."
+                                )
+                                if (p.active.isNotEmpty())
+                                    Option("Enable requests for help", p.enabled) {
+                                        save(p.copy(enabled = it))
+                                    }
+                                if (p.ready && direct && p.triggers.isNotEmpty() && !auto) {
+                                    Text(
+                                        "Automatic alerts paused. Manual SOS still sends directly.",
+                                        color = c.statusWarn,
+                                    )
+                                }
+                                if (p.ready)
+                                    RequestButton({
+                                        confirmingId = null
+                                        confirm = Trigger.SOS
+                                    })
+                                if (
+                                    p.ready &&
+                                        direct &&
+                                        last != null &&
+                                        last.revision == p.revision &&
+                                        receipts
+                                            .filter { it.event == last.id }
+                                            .groupBy { it.person }
+                                            .values
+                                            .any {
+                                                combinedStatus(it) in listOf("Sent", "Delivered")
+                                            }
+                                ) {
+                                    TonalPillButton(
+                                        "Let them know I'm okay",
+                                        { confirm = Trigger.SAFE },
+                                    )
+                                }
+                            }
+                            if (events.isNotEmpty()) {
+                                TonalPillButton(
+                                    "Recent activity · ${events.first().phase}",
+                                    { page = "Recent activity" },
+                                )
+                                if (
+                                    events.first().phase == "Manual only" &&
+                                        p.ready &&
+                                        events.first().revision == p.revision
+                                ) {
+                                    TonalPillButton("Prepare messages", { manual = events.first() })
+                                }
+                            }
+                            Heading("Your contacts")
+                            p.contacts.forEach { a ->
+                                Panel {
+                                    Row(
+                                        Modifier.fillMaxWidth().clickable {
+                                            editor = a
+                                            page = "Contact"
+                                        },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Box(
+                                            Modifier.size(48.dp)
+                                                .background(c.ecg.copy(alpha = 0.14f), CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Heading(a.name.take(1))
+                                        }
+                                        Column(Modifier.weight(1f)) {
+                                            Heading(a.name)
+                                            Text("${a.relation}  ••• ${a.number.takeLast(4)}")
+                                        }
+                                        Text(if (a.active) "Active ›" else "Off ›")
+                                    }
+                                }
+                            }
+                            if (p.contacts.size < 3)
+                                TonalPillButton(
+                                    "Add contact",
+                                    {
+                                        editor = Contact()
+                                        page = "Contact"
+                                    },
+                                )
+                            TonalPillButton(
+                                "Message contents",
+                                {
+                                    defaults = p.defaults
+                                    page = "Message contents"
+                                },
+                            )
+                            Panel {
+                                Heading(if (auto) "Automatic alerts" else "Alert reminders")
+                                Text(
+                                    if (auto)
+                                        "After a confirmed alert, you have 60 seconds to cancel. Changing settings cancels a pending request."
+                                    else "Open the notification and confirm each SMS yourself."
+                                )
+                                Trigger.entries.take(4).forEach { t ->
+                                    Option(t.label, t in p.triggers) {
+                                        save(
+                                            p.copy(
+                                                triggers =
+                                                    if (it) p.triggers + t else p.triggers - t
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                            Panel {
+                                Heading("Delivery")
+                                fun settings(action: String) {
+                                    runCatching {
+                                            ctx.startActivity(
+                                                Intent(
+                                                    action,
+                                                    Uri.parse("package:${ctx.packageName}"),
+                                                )
+                                            )
+                                        }
+                                        .onFailure {
+                                            status = "Open Android settings to review access."
+                                        }
+                                }
+                                if (!ctx.alertable())
+                                    TonalPillButton(
+                                        "Allow notifications",
+                                        {
+                                            if (
+                                                Build.VERSION.SDK_INT >= 33 &&
+                                                    !ctx.allowed(
+                                                        Manifest.permission.POST_NOTIFICATIONS
+                                                    )
+                                            )
+                                                permission.launch(
+                                                    Manifest.permission.POST_NOTIFICATIONS
+                                                )
+                                            else
+                                                settings(
+                                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                                                )
+                                        },
+                                    )
+                                if (BuildConfig.DIRECT_SMS) {
+                                    Text(
+                                        "Direct SMS uses the phone's default SMS SIM. Choose it in Android SIM settings. Confirm again after changing SIM."
+                                    )
+                                    if (!ctx.allowed(Manifest.permission.SEND_SMS)) {
+                                        TonalPillButton(
+                                            "Allow SMS",
+                                            { permission.launch(Manifest.permission.SEND_SMS) },
+                                        )
+                                    } else if (defaultSim() < 0) {
+                                        Text("Choose a default SIM in Android settings.")
+                                    } else {
+                                        Option(
+                                            "Send directly using SIM subscription ${defaultSim()}",
+                                            direct,
+                                        ) {
+                                            save(p.copy(direct = it, sim = defaultSim()))
+                                        }
+                                    }
+                                    if (!ctx.exact() && Build.VERSION.SDK_INT >= 31) {
+                                        Text(
+                                            "Precise timing is needed to honor the cancellation window."
+                                        )
+                                        TonalPillButton(
+                                            "Allow alarms",
+                                            {
+                                                settings(
+                                                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
+                                                )
+                                            },
+                                        )
+                                    }
+                                    if (needsLocation) {
+                                        Text(
+                                            "During an automatic alert, location can be included even when Heartline is closed. No continuous tracking."
+                                        )
+                                        if (
+                                            Build.VERSION.SDK_INT >= 29 &&
+                                                !ctx.allowed(
+                                                    Manifest.permission.ACCESS_BACKGROUND_LOCATION
+                                                )
+                                        ) {
+                                            TonalPillButton(
+                                                "Review background location",
+                                                {
+                                                    settings(
+                                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                                                    )
+                                                },
+                                            )
+                                        } else
+                                            Option(
+                                                "Location during automatic alerts",
+                                                p.backgroundLocation,
+                                            ) {
+                                                save(p.copy(backgroundLocation = it))
+                                            }
+                                    }
+                                } else
+                                    Text(
+                                        "This edition opens your messaging app. You confirm each message."
+                                    )
+                                if (
+                                    needsLocation &&
+                                        !ctx.allowed(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                )
+                                    Text("Location unavailable · Messages will omit it.")
+                                TonalPillButton(
+                                    "Review app permissions",
+                                    { settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) },
+                                )
+                            }
+                            TonalPillButton(
+                                "Try a simulation",
+                                {
+                                    center.rehearse()
+                                    simulation = SystemClock.elapsedRealtime() + 60000
+                                },
+                            )
+                            if (p.ready)
+                                TonalPillButton("Send a test message", { confirm = Trigger.TEST })
+                            TonalPillButton("Explore Heartline", { page = "Explore" })
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+        }
+    }
+    LaunchedEffect(pending?.id) {
+        confirm = null
+        confirmingId = null
+    }
+    confirm?.let { t ->
+        val requestId = confirmingId
+        val p = config ?: return@let
+        val ids =
+            if (t == Trigger.SAFE) {
+                val last =
+                    events.firstOrNull {
+                        it.phase in listOf("Submitted", "Check delivery") &&
+                            it.items().first().kind !in listOf(Trigger.SAFE, Trigger.TEST)
+                    }
+                receipts
+                    .filter { it.event == last?.id }
+                    .groupBy { it.person }
+                    .filterValues { combinedStatus(it) in listOf("Sent", "Delivered") }
+                    .keys
+            } else p.active.map { it.id }.toSet()
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(t.label) },
+            text = {
+                Text(
+                    "Real SMS · Carrier charges may apply\n" +
+                        p.active.filter { it.id in ids }.joinToString { it.name }
+                )
+            },
+            dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } },
+            confirmButton = {
+                Button(
+                    {
+                        confirm = null
+                        busy = true
+                        scope.launch {
+                            try {
+                                if (requestId != null) {
+                                    center.expire(requestId, true)
+                                } else {
+                                    val point =
+                                        if (
+                                            t == Trigger.SOS &&
+                                                p.active.any {
+                                                    (it.fields ?: p.defaults).needsLocation
+                                                }
+                                        )
+                                            ctx.position()
+                                        else null
+                                    status = center.manual(p, t, ids, point)
+                                }
+                            } catch (_: Exception) {
+                                status =
+                                    "Could not confirm submission. Check activity before trying again."
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    enabled = !busy,
+                ) {
+                    Text(if (ctx.direct(p)) "Send now" else "Prepare")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun EmergencyHistory(from: Long, until: Long) {
+    val ctx = LocalContext.current
+    val center = remember { org.koin.mp.KoinPlatform.getKoin().get<EmergencyCenter>() }
+    val events by remember { center.dao.history() }.collectAsState(emptyList())
+    val receipts by remember { center.dao.receipts() }.collectAsState(emptyList())
+    var p by remember { mutableStateOf(Protection()) }
+    LaunchedEffect(Unit) { runCatching { center.config() }.onSuccess { p = it } }
+    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ActivityLog(events.filter { it.at in from until until }, receipts, p) {
+            ctx.startActivity(ctx.openHelp(true))
+        }
+    }
+}
+
+@Composable
+internal fun ContactReminder() {
+    val context = LocalContext.current
+    val center = remember { org.koin.mp.KoinPlatform.getKoin().get<EmergencyCenter>() }
+    val prefs = remember { context.getSharedPreferences("introduction", 0) }
+    var seen by remember { mutableStateOf(prefs.getBoolean("seen", false)) }
+    var issue by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LifecycleResumeEffect(Unit) {
+        scope.launch {
+            val p = runCatching { center.config() }.getOrNull()
+            issue =
+                p != null &&
+                    p.ready &&
+                    (p.direct && !context.direct(p) ||
+                        p.triggers.isNotEmpty() &&
+                            (!context.alertable() || p.direct && !context.exact()))
+        }
+        onPauseOrDispose {}
+    }
+    fun dismiss() {
+        prefs.edit().putBoolean("seen", true).apply()
+        seen = true
+    }
+    if (issue || !seen)
+        Box(Modifier.padding(horizontal = 20.dp)) {
+            Panel {
+                Heading(if (issue) "Check emergency contacts" else "Stay connected")
+                Text(
+                    if (issue) "Review your SIM and permissions before relying on alerts."
+                    else "Choose trusted people to contact by SMS. You control what they receive."
+                )
+                TonalPillButton(
+                    if (issue) "Review settings" else "Set up contacts",
+                    {
+                        dismiss()
+                        context.startActivity(context.openHelp())
+                    },
+                )
+                if (!issue) TextButton(::dismiss) { Text("Maybe later") }
+            }
+        }
+}
+
+@Composable
+private fun RequestButton(confirm: () -> Unit) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val held by source.collectIsPressedAsState()
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    var completed by remember { mutableStateOf(false) }
+    LaunchedEffect(held) {
+        if (held) {
+            completed = false
+            progress.animateTo(
+                1f,
+                androidx.compose.animation.core.tween(
+                    3000,
+                    easing = androidx.compose.animation.core.LinearEasing,
+                ),
+            )
+            completed = true
+            confirm()
+        } else progress.snapTo(0f)
+    }
+    Button(
+        onClick = { if (!completed) confirm() },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        interactionSource = source,
+        colors = ButtonDefaults.buttonColors(containerColor = HeartlineTheme.colors.statusAlert),
+    ) {
+        if (held)
+            CircularProgressIndicator(
+                { progress.value },
+                Modifier.size(22.dp),
+                color = LocalContentColor.current,
+            )
+        Text("Request help")
+    }
+}

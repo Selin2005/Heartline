@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Selin and Heartline contributors
 
 package com.heartline.wear.ui.setup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -74,11 +77,11 @@ fun CheckingScreen(icon: ImageVector, title: String, body: String, animate: Bool
     val primary = WearColors.primary
     ScreenScaffold {
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(76.dp)) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(58.dp)) {
                 Canvas(Modifier.fillMaxSize()) {
                     val r = size.minDimension / 2
                     for (k in 0..1) {
@@ -87,7 +90,7 @@ fun CheckingScreen(icon: ImageVector, title: String, body: String, animate: Bool
                     }
                     drawCircle(primary.copy(alpha = 0.18f), radius = r * 0.42f, center = Offset(size.width / 2, size.height / 2))
                 }
-                Icon(icon, contentDescription = null, tint = primary, modifier = Modifier.size(26.dp))
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(58.dp))
             }
             Spacer(Modifier.height(8.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
@@ -110,7 +113,7 @@ private fun InfoScreen(
 ) {
     val openLabel = stringResource(R.string.action_open_on_phone)
     ActionScreen(action, onAction, wideAction = action.length > 9, compactLabel = if (action == openLabel) stringResource(R.string.action_open_short) else null) {
-        Box(Modifier.size(38.dp).clip(CircleShape).background(tint.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(tint.copy(alpha = 0.26f), tint.copy(alpha = 0.06f)))), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
         }
         Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
@@ -289,3 +292,20 @@ private fun StepCard(number: Int, text: String) {
 @Composable
 fun CheckingSensorsScreen(animate: Boolean = true) =
     CheckingScreen(Icons.Rounded.Watch, stringResource(R.string.setup_checking_sensors_title), stringResource(R.string.setup_checking_sensors_body), animate)
+
+/** Completely local rehearsal. It cannot reach the SMS command path. */
+@Composable
+fun ContactGuide(done: () -> Unit) {
+    var seconds by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(60) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (seconds > 0) {
+            kotlinx.coroutines.delay(1000)
+            seconds--
+        }
+        done()
+    }
+    ActionScreen("I'm okay", done, wideAction = true) {
+        Text("Practice · ${seconds}s", style = MaterialTheme.typography.titleMedium, color = WearColors.warn)
+        Text("Cancel a help request here. No SMS will be sent in practice.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+    }
+}

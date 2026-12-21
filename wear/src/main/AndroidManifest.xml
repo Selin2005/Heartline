@@ -242,6 +242,26 @@
                 android:resource="@drawable/tile_preview_wellness" />
         </service>
 
+        <activity android:name=".HelpActivity" android:exported="false" />
+        <service
+            android:name=".tile.HelpTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_heart"
+            android:label="@string/help_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.glance.wear.action.BIND_WIDGET_PROVIDER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.glance.wear.widget.provider"
+                android:resource="@xml/card_help_info" />
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/ic_heart" />
+        </service>
         <service
             android:name=".tile.QuickMeasureTileService"
             android:exported="true"

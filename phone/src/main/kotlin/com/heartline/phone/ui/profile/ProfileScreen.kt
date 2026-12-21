@@ -78,6 +78,7 @@ fun ProfileScreen(
     today: LocalDate = LocalDate.now(),
     initialShowErrors: Boolean = false,
     listState: LazyListState = rememberLazyListState(),
+    setup: Boolean = false,
     onSave: (UserProfile) -> Unit = {}
 ) {
     val colors = HeartlineTheme.colors
@@ -92,6 +93,7 @@ fun ProfileScreen(
     val scope = rememberCoroutineScope()
 
     ReachabilityScaffold(title = stringResource(R.string.settings_profile), onBack = onBack, listState = listState) {
+        if (setup) item { com.heartline.phone.ui.onboarding.Illustration(com.heartline.phone.ui.onboarding.Scene.PROFILE, 118) }
         item(key = "names") {
             RoundedCard(Modifier.gutter()) {
                 SectionTitle(stringResource(R.string.profile_section_you))
@@ -171,7 +173,7 @@ fun ProfileScreen(
                         } else {
                             showAll = true
                             val first = errors.keys.first()
-                            scope.launch { listState.animateScrollToItem(sectionIndex(first)) }
+                            scope.launch { listState.animateScrollToItem(sectionIndex(first) + if (setup) 1 else 0) }
                         }
                     }
                 )

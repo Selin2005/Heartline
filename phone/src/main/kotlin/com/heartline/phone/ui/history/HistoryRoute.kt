@@ -201,7 +201,9 @@ internal fun HistoryScreen(
         item {
             FilterStrip(filter.metric, selection, { onFilter(filter.copy(metric = it).compatible()) }, { apply(selection.reset()) })
         }
-        if (page == null) {
+        if (filter.category == EventCategory.EMERGENCY) {
+            item { com.heartline.phone.emergency.EmergencyHistory(period.from, period.until) }
+        } else if (page == null) {
             item { LoadStatus(failed, onRetry) }
         } else {
             if (filter.alertsOnly && page.rows.values.any { day -> day.any { it.alert?.read == false } }) {

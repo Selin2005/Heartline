@@ -434,6 +434,13 @@ class PhoneScreenshotTest(private val theme: String) {
     }
 
     @Test fun onboarding() = shot("onboarding") { OnboardingScreen() }
+    @Test fun emergencyCircle() = shot("emergency_circle") {
+        com.heartline.phone.ui.onboarding.Story(com.heartline.phone.ui.onboarding.Scene.CIRCLE, "Stay connected", "Choose trusted people to contact by SMS. Decide which details to include and practice cancelling an alert.", "Set up emergency contacts", {}, {})
+    }
+
+    @Test fun emergencyPractice() = shot("emergency_practice") {
+        com.heartline.phone.emergency.Countdown("High heart rate", android.os.SystemClock.elapsedRealtime() + 60000, true, {}, {})
+    }
 
     private val betaRelease = Release(
         version = AppVersion.parse("1.2.0-beta.1")!!,
