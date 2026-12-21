@@ -60,7 +60,15 @@ class PhoneApplication : Application() {
                 DemoData.seedIfEmpty(get<RecordRepository>(), HeartRepository(get()))
             }
         }
-        scope.launch { get<com.heartline.phone.emergency.EmergencyCenter>().recover() }
+        scope.launch {
+            try {
+                get<com.heartline.phone.emergency.EmergencyCenter>().recover()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                HLog.w("Heartline/Emergency", "Recovery failed: ${failure.javaClass.simpleName}")
+            }
+        }
         scope.launch { get<com.heartline.phone.notify.AlertDispatcher>().resumePending() }
         get<PhoneStatusPublisher>().start(scope)
         get<WidgetUpdater>().start(scope)

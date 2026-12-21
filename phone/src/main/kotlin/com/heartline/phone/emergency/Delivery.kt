@@ -41,22 +41,22 @@ internal fun Context.allowed(name: String) =
     checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
 
 internal fun Context.boot() =
-    Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
+    runCatching { Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
 
 internal fun Context.exact() =
     Build.VERSION.SDK_INT < 31 ||
-        getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+        runCatching { getSystemService(AlarmManager::class.java).canScheduleExactAlarms() }.getOrDefault(false)
 
-internal fun Context.alertable(): Boolean {
+internal fun Context.alertable(): Boolean = runCatching {
     val n = getSystemService(NotificationManager::class.java)
     n.createNotificationChannel(
         NotificationChannel(CHANNEL, "Emergency contacts", NotificationManager.IMPORTANCE_HIGH)
     )
-    return n.areNotificationsEnabled() &&
-        n.getNotificationChannel(CHANNEL).importance >= NotificationManager.IMPORTANCE_DEFAULT
-}
+    n.areNotificationsEnabled() &&
+        (n.getNotificationChannel(CHANNEL)?.importance ?: 0) >= NotificationManager.IMPORTANCE_DEFAULT
+}.getOrDefault(false)
 
-internal fun defaultSim() = SubscriptionManager.getDefaultSmsSubscriptionId()
+internal fun defaultSim() = runCatching { SubscriptionManager.getDefaultSmsSubscriptionId() }.getOrDefault(-1)
 
 internal fun Context.direct(p: Protection) =
     BuildConfig.DIRECT_SMS &&
@@ -136,8 +136,22 @@ internal fun Context.notifyHelp(
             .setOngoing(countdown)
             .setAutoCancel(!countdown)
     if (countdown) {
+        val deadline = System.currentTimeMillis() + e.due - SystemClock.elapsedRealtime()
+        val redacted = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_heart)
+            .setContentTitle("Heartline countdown")
+            .setContentText("Unlock to review or cancel")
+            .setContentIntent(open)
+            .setLocalOnly(true)
+            .setOngoing(true)
+            .setWhen(deadline)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(true)
+            .build()
         builder
-            .setWhen(System.currentTimeMillis() + e.due - SystemClock.elapsedRealtime())
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(redacted)
+            .setWhen(deadline)
             .setUsesChronometer(true)
             .setChronometerCountDown(true)
             .addAction(0, "I'm okay", command("cancel", e.id))
@@ -189,6 +203,12 @@ class HelpReceiver : BroadcastReceiver() {
         val args = intent.data?.pathSegments ?: return
         if (args.size != 3) return
         val code = resultCode
+        // Keep the CPU awake only across the asynchronous handoff from the wakeup alarm.
+        val wake = if (intent.action == "expire") runCatching {
+            val power = context.getSystemService(android.os.PowerManager::class.java)
+            power.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "Heartline:EmergencyDispatch")
+                .apply { acquire(9000L) }
+        }.getOrNull() else null
         val pending = goAsync()
         val koin = KoinPlatform.getKoin()
         koin.get<CoroutineScope>(APP_SCOPE).launch {
@@ -214,7 +234,12 @@ class HelpReceiver : BroadcastReceiver() {
                             if (code == Activity.RESULT_OK) "Sent" else "Failed",
                         )
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                com.heartline.datalayer.diag.HLog.w("Heartline/Emergency", "Dispatch failed: ${failure.javaClass.simpleName}")
             } finally {
+                runCatching { if (wake?.isHeld == true) wake.release() }
                 pending.finish()
             }
         }

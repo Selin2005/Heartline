@@ -33,7 +33,6 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -66,15 +65,12 @@ class PhoneLogExporter(
     /** Where the export is; [part] of [parts] and [bytes] only while the watch's pieces arrive. */
     data class Progress(val step: Step, val part: Int = 0, val parts: Int = 0, val bytes: Long = 0)
 
-    /** [missingParts]: watch pieces that didn't arrive after every retry (marked in the file). */
+    /** [missingParts]: unavailable or unreadable pieces from either device. */
     data class Result(val file: String, val watchReached: Boolean, val missingParts: Int = 0)
 
     suspend fun export(tree: Uri, onProgress: (Progress) -> Unit = {}): Result {
         val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
-        val work = File(context.cacheDir, "log-export").apply {
-            deleteRecursively()
-            mkdirs()
-        }
+        val work = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "log-export-").toFile()
         try {
             onProgress(Progress(Step.PHONE))
             val phone = withContext(Dispatchers.IO) { phoneParts(work) }
@@ -85,10 +81,11 @@ class PhoneLogExporter(
             withContext(Dispatchers.IO) {
                 writeZip(tree, name) { zip -> writeAll(zip, phone, watch) }
             }
-            HLog.i(TAG, "exported $name (watch reached=${watch.log.reached}, sessions=${watch.sessions.size}, missing parts=${watch.missing})")
-            return Result(name, watch.log.reached, watch.missing)
+            val missing = phone.missing + watch.missing
+            HLog.i(TAG, "exported $name (watch reached=${watch.log.reached}, sessions=${watch.sessions.size}, missing parts=$missing)")
+            return Result(name, watch.log.reached, missing)
         } finally {
-            withContext(Dispatchers.IO) { work.deleteRecursively() }
+            withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { work.deleteRecursively() }
         }
     }
 
@@ -96,7 +93,7 @@ class PhoneLogExporter(
     suspend fun writeAll(zip: ZipOutputStream, phone: LogParts, watch: WatchParts) {
         zip.entry("phone.log") { phone.writeTo(it) }
         zip.entry("watch.log") { watch.log.writeTo(it) }
-        writeSessions(zip, watch.sessions)
+        watch.unreadable = writeSessions(zip, watch.sessions)
         writeRecords(zip)
         bpData?.invoke()?.forEach { (name, bytes) -> zip.entry(name) { it.write(bytes) } }
     }
@@ -110,27 +107,53 @@ class PhoneLogExporter(
         /** A whole log sent as text by a watch from before segmented export. */
         private val wholeLog: ByteArray? = null,
     ) {
-        val missing: Int get() = segments.count { it == null } + (if (reached && wholeLog == null && logcat == null) 1 else 0)
+        private var damaged = 0
+        val missing: Int get() = damaged + segments.count { it == null } + (if (reached && wholeLog == null && logcat == null) 1 else 0)
+
+        // Recover readable bytes from a truncated source. Errors writing the destination must propagate.
+        private fun copySource(file: File, out: OutputStream, label: String) {
+            fun incomplete() {
+                damaged++
+                out.write("\n[$label incomplete or unreadable]\n".toByteArray())
+            }
+            val source = try {
+                SegmentedLog.open(file)
+            } catch (_: IOException) {
+                return incomplete()
+            }
+            source.use {
+                val buffer = ByteArray(16384)
+                while (true) {
+                    val count = try {
+                        it.read(buffer)
+                    } catch (_: IOException) {
+                        return incomplete()
+                    }
+                    if (count < 0) break
+                    out.write(buffer, 0, count)
+                }
+            }
+        }
 
         fun writeTo(out: OutputStream) {
+            damaged = 0
             if (wholeLog != null) return out.write(wholeLog)
             out.write(head.toByteArray(Charsets.UTF_8))
             if (segments.isEmpty()) out.write("(empty: diagnostic logs are off or nothing was logged yet)\n".toByteArray())
             segments.forEachIndexed { i, segment ->
-                if (segment == null || !segment.exists()) {
-                    out.write("\n[part ${i + 1} of ${segments.size} of this log didn't arrive]\n".toByteArray())
-                } else {
-                    SegmentedLog.open(segment).use { it.copyTo(out) }
-                }
+                val label = "part ${i + 1} of ${segments.size} of this log"
+                if (segment == null) out.write("\n[$label didn't arrive]\n".toByteArray())
+                else copySource(segment, out, label)
             }
             out.write("\n${LogBundle.LOGCAT_TITLE}\n".toByteArray())
-            if (logcat != null) GZIPInputStream(logcat.inputStream().buffered()).use { it.copyTo(out) } else out.write("(not received)\n".toByteArray())
+            if (logcat != null) copySource(logcat, out, "logcat") else out.write("(not received)\n".toByteArray())
         }
     }
 
     /** The watch's log file and its raw sessions (from the phone's archive and the watch). */
     class WatchParts(val log: LogParts, val sessions: List<File>, private val missingSessions: Int = 0) {
-        val missing: Int get() = log.missing + missingSessions
+        internal var unreadable = 0
+        val missing: Int get() = log.missing + missingSessions + unreadable
     }
 
     suspend fun phoneParts(work: File): LogParts {
@@ -225,7 +248,8 @@ class PhoneLogExporter(
     private fun File.renamed(name: String): File = File(parentFile, name).also { renameTo(it) }
 
     /** Every raw session as `sessions/<name>/header.json` and one CSV per stream, and the phone's BP sessions not among them. */
-    private suspend fun writeSessions(zip: ZipOutputStream, watchSessions: List<File>) {
+    private suspend fun writeSessions(zip: ZipOutputStream, watchSessions: List<File>): Int {
+        var unreadable = 0
         val ids = watchSessions.map { RawSessions.idOf(it.name) }.toSet()
         val phoneBp = bpSessions?.listFiles { f -> f.extension == "hlbp" }.orEmpty().associateBy { it.nameWithoutExtension.filter(Char::isLetterOrDigit).take(8) }
         val phoneOnly = phoneBp.filterKeys { it !in ids }.values
@@ -243,7 +267,9 @@ class PhoneLogExporter(
                 }
             }
             if (log == null) {
-                zip.entry("sessions/unreadable-${file.name}") { out -> file.inputStream().use { it.copyTo(out) } }
+                // An undecodable header cannot be redacted safely.
+                unreadable++
+                zip.entry("sessions/unreadable-$unreadable.txt") { it.write("Session incomplete or unreadable".toByteArray()) }
                 continue
             }
             val name = (if (kind == null) file.name else RawSessions.fileName(log.header.startedAtMs, kind, log.header.id)).removeSuffix(".hlbp")
@@ -251,6 +277,7 @@ class PhoneLogExporter(
             zip.entry("sessions/$name/header.json") { it.write(HLog.redact(SessionCsv.header(log.header)).toByteArray()) }
             log.streams.forEach { stream -> zip.entry("sessions/$name/${SessionCsv.fileName(stream)}") { SessionCsv.write(stream, it) } }
         }
+        return unreadable
     }
 
     /** Every saved measurement (one row each) and each one's stored wave as it came from the watch. */

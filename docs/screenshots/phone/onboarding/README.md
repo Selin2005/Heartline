@@ -16,6 +16,8 @@ First launch: terms, welcome, profile and connecting the watch.
 | **Review monitoring** | <img src="setup_summary_light.png" width="240" alt=""> | <img src="setup_summary_dark.png" width="240" alt=""> |
 | **Review all settings** | <img src="setup_overview_light.png" width="240" alt=""> | <img src="setup_overview_dark.png" width="240" alt=""> |
 | **Trusted contacts** | <img src="emergency_circle_light.png" width="240" alt=""> | <img src="emergency_circle_dark.png" width="240" alt=""> |
+| **Floating practice countdown** | <img src="alert_compact_light.png" width="240" alt=""> | <img src="alert_compact_dark.png" width="240" alt=""> |
+| **Review an emergency countdown** | <img src="alert_review_light.png" width="240" alt=""> | <img src="alert_review_dark.png" width="240" alt=""> |
 | **Practice cancellation** | <img src="emergency_practice_light.png" width="240" alt=""> | <img src="emergency_practice_dark.png" width="240" alt=""> |
 | **Your profile** | <img src="profile_light.png" width="240" alt=""> | <img src="profile_dark.png" width="240" alt=""> |
 | **Profile with errors shown under each field** | <img src="profile_errors_light.png" width="240" alt=""> | <img src="profile_errors_dark.png" width="240" alt=""> |

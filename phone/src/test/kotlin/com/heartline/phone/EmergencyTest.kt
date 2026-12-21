@@ -9,6 +9,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EmergencyTest {
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun leavingSettingsIsNotAnUnlockFailure() {
+        contactFailure(kotlinx.coroutines.CancellationException())
+    }
+
+    @Test
+    fun damagedRecordsCannotPrepareMessages() {
+        val broken = Episode("event", 1, "[{", "Manual only", "rev", 0, 0, "test")
+        assertFalse(broken.canPrepare())
+        assertFalse(broken.copy(signals = "[]").canPrepare())
+        assertThrows(InvalidContactData::class.java) { Vault.open(Directory(payload = ByteArray(12))) }
+        assertFalse(contactFailure(MissingContactKey()).contains("unlock", ignoreCase = true))
+    }
+
+    @Test
+    fun countdownRoundsUpAndNeverRunsPastTheDeadline() {
+        assertEquals(60L, secondsLeft(61000, 0))
+        assertEquals(60L, secondsLeft(60000, 1))
+        assertEquals(1L, secondsLeft(60000, 59999))
+        assertEquals(0L, secondsLeft(60000, 60000))
+        assertEquals(0L, secondsLeft(60000, 90000))
+    }
+
     @Test
     fun deadlineCannotSendTooSoonOrAfterReboot() {
         assertFalse(validDeadline(3, 3, 1, false))

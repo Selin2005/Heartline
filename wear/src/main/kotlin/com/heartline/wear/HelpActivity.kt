@@ -48,6 +48,7 @@ class HelpActivity : ComponentActivity() {
         setContent {
             HeartlineWearTheme {
                 var confirm by remember { mutableStateOf(false) }
+                var offerDialer by remember { mutableStateOf(false) }
                 var busy by remember { mutableStateOf(false) }
                 var status by remember { mutableStateOf("") }
                 var left by remember { mutableLongStateOf(due - System.currentTimeMillis()) }
@@ -67,8 +68,10 @@ class HelpActivity : ComponentActivity() {
                                 }
                                 .getOrDefault(false)
                         delay(if (sent) 7000 else 0)
-                        if (prefs.getString("reply", "") != id)
+                        if (prefs.getString("reply", "") != id) {
                             status = "Not confirmed. Check your phone now."
+                            offerDialer = !practice && action != "cancel"
+                        }
                     }
                 }
                 LaunchedEffect(id) {
@@ -76,6 +79,10 @@ class HelpActivity : ComponentActivity() {
                         left = due - System.currentTimeMillis()
                         if (prefs.getString("reply", "") == id) {
                             status = prefs.getString("status", "").orEmpty()
+                            offerDialer = !practice && status in listOf(
+                                "Review contacts on phone", "Finish setup on phone", "No active contacts",
+                                "Confirm on phone", "Unavailable", "Check delivery", "Expired",
+                            )
                             busy = true
                             break
                         }
@@ -114,6 +121,14 @@ class HelpActivity : ComponentActivity() {
                                 status.ifEmpty { "Check phone for status" },
                                 textAlign = TextAlign.Center,
                             )
+                            if (offerDialer) {
+                                Button({
+                                    runCatching { startActivity(Intent(Intent.ACTION_DIAL)) }.onFailure {
+                                        status = "Dialer unavailable. Use another phone to call for help."
+                                        offerDialer = false
+                                    }
+                                }) { Text("Open dialer") }
+                            }
                             Button({ finish() }) { Text("Close") }
                         } else {
                             if (active) Button({ send("cancel") }) { Text("I'm okay") }
@@ -187,7 +202,7 @@ class HelpActivity : ComponentActivity() {
                 NotificationCompat.Builder(ctx, "help")
                     .setSmallIcon(R.drawable.ic_heart)
                     .setContentTitle(a[3])
-                    .setContentText("Tap to cancel SMS")
+                    .setContentText(if (a[1].startsWith("practice-")) "Practice · No SMS" else "Tap to cancel SMS")
                     .setLocalOnly(true)
                     .setContentIntent(open)
                     .setUsesChronometer(true)

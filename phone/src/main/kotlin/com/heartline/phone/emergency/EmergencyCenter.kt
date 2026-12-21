@@ -42,7 +42,16 @@ class EmergencyCenter(
 
     private var fix: Pair<String, Point>? = null
 
-    suspend fun config() = withContext(Dispatchers.IO) { Vault.open(dao.directory()) }
+    suspend fun config(): Protection = withContext(Dispatchers.IO) {
+        try {
+            Vault.open(dao.directory())
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            com.heartline.datalayer.diag.HLog.w("Heartline/Emergency", "Contacts read failed: ${error.javaClass.simpleName}")
+            throw error
+        }
+    }
 
     private suspend fun authorized() = settings.termsAccepted.first() && settings.onboarded.first()
 
@@ -87,24 +96,45 @@ class EmergencyCenter(
         scope.launch { runCatching { transport.send("/hl/v1/help", text.encodeToByteArray()) } }
     }
 
-    val practice = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    internal val overlay = AlertOverlay(app, scope)
+    internal data class Practice(val id: String, val due: Long)
+    private val currentPractice = kotlinx.coroutines.flow.MutableStateFlow<Practice?>(null)
+    internal val practice: kotlinx.coroutines.flow.StateFlow<Practice?> = currentPractice
 
     fun rehearse() {
-        val token = "practice-" + UUID.randomUUID().toString()
-        practice.value = token
-        watch("start|$token|${System.currentTimeMillis() + 60000}|Simulation · No SMS")
+        scope.launch {
+            lock.withLock {
+                if (dao.pending() != null || practice.value != null) return@launch
+                val session = Practice("practice-" + UUID.randomUUID(), SystemClock.elapsedRealtime() + 60000)
+                currentPractice.value = session
+                watch("start|${session.id}|${System.currentTimeMillis() + 60000}|Simulation · No SMS")
+                overlay.show(session.id, session.due, true) { finishPractice(session.id) }
+                scope.launch {
+                    kotlinx.coroutines.delay(60000)
+                    finishPractice(session.id)
+                }
+            }
+        }
     }
 
-    fun finishPractice() {
-        val token = practice.value ?: return
-        practice.value = null
-        watch("end|$token|Practice complete")
+    fun finishPractice(id: String? = null) {
+        val session = practice.value ?: return
+        if (id != null && id != session.id) return
+        if (!currentPractice.compareAndSet(session, null)) return
+        overlay.hide(session.id)
+        watch("end|${session.id}|Practice complete")
+    }
+
+    private fun showCountdown(e: Episode) {
+        overlay.show(e.id, e.due, false) { scope.launch { cancel(e.id) } }
     }
 
     private suspend fun stop(e: Episode, status: String) {
         dao.update(e.copy(phase = status))
-        alarms.cancel(app.command("expire", e.id))
-        app.getSystemService(NotificationManager::class.java).cancel(NOTICE)
+        overlay.hide(e.id)
+        // The persisted transition disarms the receiver even if Android refuses cleanup.
+        runCatching { alarms.cancel(app.command("expire", e.id)) }
+        runCatching { app.getSystemService(NotificationManager::class.java).cancel(NOTICE) }
         fix = null
         watch("end|${e.id}|$status")
     }
@@ -122,6 +152,7 @@ class EmergencyCenter(
             dao.prune(Long.MAX_VALUE)
             dao.clear()
             if (reset) {
+                app.getSharedPreferences("emergency_panel", 0).edit().clear().apply()
                 dao.reset()
                 watch("guide|setup|off")
                 runCatching { Vault.erase() }
@@ -144,6 +175,7 @@ class EmergencyCenter(
                 e.boot != app.boot() || SystemClock.elapsedRealtime() > e.due + 5000 || !app.exact()
             )
                 stop(e, "Expired")
+            else if (e.due > SystemClock.elapsedRealtime()) showCountdown(e)
         }
 
     private fun episode(
@@ -243,6 +275,7 @@ class EmergencyCenter(
                         confirmed.due,
                         app.command("expire", e.id),
                     )
+                    showCountdown(confirmed)
                     watch(
                         "start|${e.id}|${System.currentTimeMillis() + 60000}|${signal.kind.label}"
                     )
@@ -270,6 +303,7 @@ class EmergencyCenter(
             val p = runCatching { config() }.getOrNull()
             val elapsed = SystemClock.elapsedRealtime() - e.due
             if (
+                e.items().isEmpty() ||
                 !validDeadline(e.boot, app.boot(), -elapsed, early) ||
                     p == null ||
                     !p.ready ||
@@ -363,6 +397,9 @@ class EmergencyCenter(
                     ArrayList(parts.indices.map { app.command("delivery", e.id, person.id, it) })
                 sms.sendMultipartTextMessage(person.number, null, parts, sent, delivered)
                 count++
+            }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                com.heartline.datalayer.diag.HLog.w("Heartline/Emergency", "SMS submission failed: ${it.javaClass.simpleName}")
             }
         }
         val result = if (count == people.size) "Submitted" else "Check delivery"
@@ -377,10 +414,22 @@ class EmergencyCenter(
     }
 
     suspend fun command(command: String) {
+        try {
+            processCommand(command)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            com.heartline.datalayer.diag.HLog.w("Heartline/Emergency", "Watch request failed: ${error.javaClass.simpleName}")
+            val id = command.split('|').getOrNull(1) ?: return
+            if (id.isNotBlank()) watch("end|$id|Unavailable")
+        }
+    }
+
+    private suspend fun processCommand(command: String) {
         val args = command.split('|')
         val id = args.getOrNull(1) ?: return
         if (id.startsWith("practice-")) {
-            if (practice.value == id) finishPractice()
+            finishPractice(id)
             return
         }
         when (args.first()) {

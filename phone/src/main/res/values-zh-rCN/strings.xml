@@ -946,7 +946,7 @@
     <string name="diag_step_saving">正在保存…</string>
     <string name="diag_saved">已保存 %1$s，包含手机和手表的日志。请将它附在你的问题报告中。</string>
     <string name="diag_watch_unreachable">手表没有响应，因此 watch.log 中只记录了这一点。请在手表上打开 Heartline 后重新导出。</string>
-    <string name="diag_watch_missing">手表日志中有 %1$d 个部分未能送达；watch.log 中已标注。请让手表靠近手机后重新导出。</string>
+    <string name="diag_watch_missing">有 %1$d 个日志片段缺失或不完整。可用数据已保存，请查看 phone.log 和 watch.log。</string>
     <string name="diag_failed">无法保存日志：%1$s</string>
     <string name="diag_off_hint">诊断日志已关闭，因此导出只涵盖最近几分钟。若要记录更早发生的问题，请开启诊断日志。</string>
     <string name="diag_settings">日志设置</string>

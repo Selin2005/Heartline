@@ -35,7 +35,13 @@ data class Episode(
     val boot: Int,
     val origin: String,
 ) {
-    fun items() = Json.decodeFromString<List<Signal>>(signals)
+    fun items(): List<Signal> = try {
+        storedJson.decodeFromString<List<Signal>>(signals)
+    } catch (_: kotlinx.serialization.SerializationException) {
+        emptyList()
+    }
+
+    fun canPrepare() = items().firstOrNull()?.kind?.let { it != Trigger.SAFE && it != Trigger.TEST } == true
 }
 
 @Entity(tableName = "emergency_delivery", primaryKeys = ["event", "person", "part"])
@@ -81,6 +87,26 @@ interface EmergencyDao {
     @Query("DELETE FROM emergency_events") suspend fun clear()
 }
 
+private val storedJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+internal class MissingContactKey : java.security.GeneralSecurityException()
+internal class InvalidContactData : java.security.GeneralSecurityException()
+
+internal fun contactFailure(error: Throwable): String {
+    if (error is kotlinx.coroutines.CancellationException) throw error
+    return when (error) {
+        is android.security.keystore.UserNotAuthenticatedException -> "Unlock your phone, then try again."
+        is MissingContactKey, is android.security.keystore.KeyPermanentlyInvalidatedException ->
+            "Android cannot access the original key for these contacts. Automatic SMS is unavailable."
+        is InvalidContactData, is javax.crypto.AEADBadTagException, is kotlinx.serialization.SerializationException ->
+            "The saved emergency settings could not be verified. No changes were made."
+        is android.database.sqlite.SQLiteException -> "Cannot read emergency storage. Check free space and retry."
+        is java.security.GeneralSecurityException, is java.security.ProviderException ->
+            "Android secure storage is unavailable. Retry after restarting the phone."
+        else -> "Could not load emergency settings. Retry or export diagnostic logs."
+    }
+}
+
 object Vault {
     private const val ALIAS = "heartline.contacts.v1"
 
@@ -92,7 +118,7 @@ object Vault {
         (store().getKey(ALIAS, null) as? SecretKey)?.let {
             return it
         }
-        check(create)
+        if (!create) throw MissingContactKey()
         val spec =
             KeyGenParameterSpec.Builder(
                     ALIAS,
@@ -107,15 +133,18 @@ object Vault {
     fun seal(p: Protection): Directory {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key(true))
-        return Directory(
-            payload = cipher.iv + cipher.doFinal(Json.encodeToString(p).encodeToByteArray())
-        )
+        val iv = cipher.iv
+        if (iv.size != 12) throw InvalidContactData()
+        val sealed = Directory(payload = iv + cipher.doFinal(storedJson.encodeToString(p).encodeToByteArray()))
+        if (open(sealed) != p) throw InvalidContactData()
+        return sealed
     }
 
     fun open(d: Directory?): Protection {
         val b = d?.payload ?: return Protection()
+        if (b.size < 28) throw InvalidContactData()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, b, 0, 12))
-        return Json.decodeFromString(cipher.doFinal(b, 12, b.size - 12).decodeToString())
+        return storedJson.decodeFromString(cipher.doFinal(b, 12, b.size - 12).decodeToString())
     }
 }

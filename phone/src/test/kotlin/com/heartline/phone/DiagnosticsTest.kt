@@ -21,6 +21,7 @@ import com.heartline.shared.hr.MonitorSettings
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -36,6 +37,33 @@ class DiagnosticsTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     private fun PhoneLogExporter.LogParts.text() = ByteArrayOutputStream().also { writeTo(it) }.toString(Charsets.UTF_8.name())
+
+    @Test
+    fun truncatedGzipPreservesOtherSegmentsAndOutputFailuresStillPropagate() {
+        fun segment(name: String): File {
+            val file = File(context.cacheDir, name)
+            java.util.zip.GZIPOutputStream(file.outputStream()).use { it.write(name.toByteArray()) }
+            return file
+        }
+        val truncated = segment("partial")
+        truncated.writeBytes(truncated.readBytes().dropLast(5).toByteArray())
+        val brokenHeader = File(context.cacheDir, "broken").apply { writeBytes(byteArrayOf(31)) }
+        val log = PhoneLogExporter.LogParts("head", listOf(segment("before"), truncated, segment("after")), brokenHeader)
+        val out = log.text()
+        assertTrue(out.contains("before"))
+        assertTrue(out.contains("after"))
+        assertTrue(out.contains("incomplete or unreadable"))
+        assertEquals(2, log.missing)
+        val failure = runCatching {
+            log.writeTo(object : java.io.OutputStream() {
+                var bytes = 0
+                override fun write(b: Int) {
+                    if (++bytes > 5) throw java.io.IOException("No storage")
+                }
+            })
+        }.exceptionOrNull()
+        assertEquals("No storage", failure?.message)
+    }
 
     @Test
     fun keptLogIsRedactedWithRawValuesAndExportsWhole() = runTest {
@@ -132,7 +160,7 @@ class DiagnosticsTest {
             exporter.writeAll(
                 zip,
                 PhoneLogExporter.LogParts("phone head\n", emptyList(), null),
-                PhoneLogExporter.WatchParts(PhoneLogExporter.LogParts("watch head\n", emptyList(), null), watchSessions),
+                PhoneLogExporter.WatchParts(PhoneLogExporter.LogParts("watch head\n", emptyList(), null), watchSessions + File(root, "broken.hlbp").apply { writeText("private data") }),
             )
         }
         val entries = linkedMapOf<String, String>()
@@ -140,8 +168,10 @@ class DiagnosticsTest {
             generateSequence { zip.nextEntry }.forEach { entries[it.name] = zip.readBytes().decodeToString() }
         }
         assertTrue(entries.getValue("phone.log").startsWith("phone head"))
+        assertTrue(entries.getValue("sessions/unreadable-1.txt").contains("unreadable"))
+        assertFalse(entries.values.any { it.contains("private data") })
         assertTrue(entries.getValue("watch.log").startsWith("watch head"))
-        val folders = entries.keys.filter { it.startsWith("sessions/") }.map { it.split('/')[1] }.distinct()
+        val folders = entries.keys.filter { it.startsWith("sessions/") && it.endsWith("/header.json") }.map { it.split('/')[1] }.distinct()
         // ECG, BP session A once, and B from the phone.
         assertEquals(3, folders.size)
         assertEquals(1, folders.count { it.endsWith("-aaaaaaaa") })
@@ -195,8 +225,8 @@ class DiagnosticsTest {
             assertFalse(it.enabled)
             assertTrue(it.shouldAsk)
         }
-        stable.start(backgroundScope)
-        testScheduler.runCurrent()
+        // DataStore and its observers must both run while the virtual test clock is idle.
+        stable.start(backgroundScope + Dispatchers.Default)
         assertFalse(settings.current().diagnosticLogs)
 
         stable.setChoice(true)

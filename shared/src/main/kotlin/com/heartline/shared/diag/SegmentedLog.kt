@@ -105,7 +105,7 @@ class SegmentedLog(
         dir.mkdirs()
         val tmp = File(dir, to.name + ".tmp")
         GZIPOutputStream(tmp.outputStream().buffered()).use { out -> from.inputStream().use { it.copyTo(out) } }
-        tmp.renameTo(to)
+        if (!tmp.renameTo(to)) throw java.io.IOException("Could not finalize log segment")
     }
 
     private fun trim() {
@@ -131,6 +131,14 @@ class SegmentedLog(
         /** A segment's number (its order in the log), 0 for other names. */
         fun number(name: String): Long = SEGMENT.matchEntire(name)?.groupValues?.get(1)?.toLong() ?: 0
 
-        fun open(segment: File): InputStream = GZIPInputStream(segment.inputStream().buffered())
+        fun open(segment: File): InputStream {
+            val input = segment.inputStream().buffered()
+            return try {
+                GZIPInputStream(input)
+            } catch (failure: java.io.IOException) {
+                input.close()
+                throw failure
+            }
+        }
     }
 }

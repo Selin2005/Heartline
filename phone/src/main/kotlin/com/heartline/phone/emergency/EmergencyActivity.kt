@@ -8,7 +8,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Settings
 import android.telephony.PhoneNumberUtils
@@ -18,7 +17,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -44,8 +42,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -55,7 +51,6 @@ import com.heartline.phone.ui.components.TonalPillButton
 import com.heartline.phone.ui.theme.AppTheme
 import com.heartline.phone.ui.theme.HeartlineTheme
 import java.text.DateFormat
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 
@@ -158,9 +153,8 @@ private fun FieldsEditor(f: Fields, persian: Boolean, change: (Fields) -> Unit) 
                 Point("0.0,0.0", System.currentTimeMillis(), 50),
             )
         Text(sample)
-        Text(
-            "About ${SmsMessage.calculateLength(sample, false)[0]} SMS parts · Carrier charges may apply"
-        )
+        val parts = remember(sample) { runCatching { SmsMessage.calculateLength(sample, false).firstOrNull() }.getOrNull() }
+        Text(if (parts == null) "Carrier charges may apply" else "About $parts SMS parts · Carrier charges may apply")
     }
 }
 
@@ -236,53 +230,6 @@ private fun EditContact(person: Contact, p: Protection, done: (Protection) -> Un
 }
 
 @Composable
-internal fun Countdown(
-    title: String,
-    due: Long,
-    simulation: Boolean,
-    cancel: () -> Unit,
-    send: () -> Unit,
-) {
-    val color = HeartlineTheme.colors.statusAlert
-    var remaining by remember(due) { mutableLongStateOf(due - SystemClock.elapsedRealtime()) }
-    LaunchedEffect(due) {
-        while (remaining > 0) {
-            delay(200)
-            remaining = due - SystemClock.elapsedRealtime()
-        }
-        if (simulation) cancel()
-    }
-    Panel {
-        Heading(if (simulation) "Simulation · No SMS will be sent" else title)
-        Box(
-            Modifier.size(164.dp).align(Alignment.CenterHorizontally),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(Modifier.fillMaxSize().padding(8.dp)) {
-                drawCircle(color.copy(alpha = 0.1f))
-                drawArc(
-                    color,
-                    -90f,
-                    360f * (remaining / 60000f).coerceIn(0f, 1f),
-                    false,
-                    style = Stroke(6.dp.toPx(), cap = StrokeCap.Round),
-                )
-            }
-            Text(
-                "${(remaining + 999).coerceAtLeast(0) / 1000}s",
-                style = MaterialTheme.typography.displaySmall,
-            )
-        }
-        Text(
-            if (simulation) "Practice cancelling a request for help."
-            else "Your contacts will receive individual messages."
-        )
-        PillButton("I'm okay", cancel)
-        if (!simulation) TonalPillButton("Send help now", send)
-    }
-}
-
-@Composable
 internal fun ActivityLog(
     events: List<Episode>,
     receipts: List<Receipt>,
@@ -292,7 +239,7 @@ internal fun ActivityLog(
     if (events.isEmpty()) Text("No emergency alerts in this period.")
     for (e in events) {
         Panel {
-            Heading(e.items().joinToString { it.kind.label + " " + it.value })
+            Heading(e.items().joinToString { it.kind.label + " " + it.value }.ifBlank { "Details unavailable" })
             Text(DateFormat.getDateTimeInstance().format(java.util.Date(e.at)))
             Text("${e.origin} · ${e.phase}")
             receipts
@@ -305,7 +252,7 @@ internal fun ActivityLog(
             if (
                 e.phase == "Manual only" &&
                     e.revision == p.revision &&
-                    e.items().first().kind !in listOf(Trigger.SAFE, Trigger.TEST)
+                    e.canPrepare()
             ) {
                 TonalPillButton("Prepare individual messages", { select(e) })
             }
@@ -349,15 +296,18 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
     val c = HeartlineTheme.colors
     var config by remember { mutableStateOf<Protection?>(null) }
     var status by remember { mutableStateOf("") }
+    var loadFailure by remember { mutableStateOf<String?>(null) }
     var page by remember { mutableStateOf(if (history) "Recent activity" else "") }
     var editor by remember { mutableStateOf(Contact()) }
     var defaults by remember { mutableStateOf(Fields()) }
-    var simulation by remember { mutableLongStateOf(0) }
+    var wasPracticing by remember { mutableStateOf(false) }
     var confirmingId by remember { mutableStateOf<String?>(null) }
     val practice by center.practice.collectAsState()
+    val simulation = practice?.due ?: 0L
     LaunchedEffect(practice) {
-        if (practice == null && simulation > 0) {
-            simulation = 0
+        if (practice != null) wasPracticing = true
+        else if (wasPracticing) {
+            wasPracticing = false
             status = "Practice complete · Nothing sent"
         }
     }
@@ -375,15 +325,20 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
             revision++
         }
     LifecycleResumeEffect(Unit) {
+        center.overlay.reviewing = true
         revision++
-        onPauseOrDispose {}
+        onPauseOrDispose { center.overlay.reviewing = false }
     }
-    LaunchedEffect(revision) {
-        runCatching { center.config() }
-            .onSuccess { config = it }
-            .onFailure {
-                status = "Could not unlock contacts. Try again after unlocking your phone."
-            }
+    LaunchedEffect(revision, busy) {
+        if (busy) return@LaunchedEffect
+        loadFailure = null
+        try {
+            config = center.config()
+        } catch (failure: Exception) {
+            val message = contactFailure(failure)
+            config = null
+            loadFailure = message
+        }
     }
     LaunchedEffect(config, revision) {
         config?.let { readiness = runCatching { center.readiness(it) }.getOrDefault("Temporarily unavailable") }
@@ -402,7 +357,15 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                     }
                     status = ""
                 }
-                .onFailure { status = "Unable to save. Check device security." }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    com.heartline.datalayer.diag.HLog.w("Heartline/Emergency", "Save failed: ${it.javaClass.simpleName}")
+                    status = when (it) {
+                        is IllegalArgumentException -> "Settings changed or this number is already listed. Review the contacts and retry."
+                        is IllegalStateException -> "Resolve any active countdown and review the settings before retrying."
+                        else -> contactFailure(it)
+                    }
+                }
             busy = false
         }
     }
@@ -432,39 +395,55 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+                    if (pending != null) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                            Countdown(
+                                pending.items().joinToString { "${it.kind.label} ${it.value}" },
+                                pending.due,
+                                false,
+                                { scope.launch { center.cancel(pending.id) } },
+                                {
+                                    confirmingId = pending.id
+                                    confirm = Trigger.SOS
+                                },
+                            )
+                        }
+                        return@Column
+                    }
+                    if (simulation > 0) {
+                        val practiceId = practice?.id ?: return@Column
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                            Countdown(
+                                "High heart rate",
+                                simulation,
+                                true,
+                                { center.finishPractice(practiceId) },
+                                {},
+                            )
+                        }
+                        return@Column
+                    }
                     if (status.isNotBlank()) Text(status, color = c.onSurfaceVariant)
-                    val p = config ?: return@Column
+                    val p = config
+                    if (p == null) {
+                        val reason = loadFailure
+                        if (reason == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else Panel {
+                            Heading("Emergency settings unavailable")
+                            Text(reason)
+                            TonalPillButton("Retry", { revision++ })
+                        }
+                        return@Column
+                    }
                     val direct = ctx.direct(p)
                     val auto = ctx.automatic(p)
                     val needsLocation = p.active.any { (it.fields ?: p.defaults).needsLocation }
                     val last =
                         events.firstOrNull {
                             it.phase in listOf("Submitted", "Check delivery") &&
-                                it.items().first().kind !in listOf(Trigger.SAFE, Trigger.TEST)
+                                it.canPrepare()
                         }
-                    if (pending != null) {
-                        Countdown(
-                            pending.items().joinToString { "${it.kind.label} ${it.value}" },
-                            pending.due,
-                            false,
-                            { scope.launch { center.cancel(pending.id) } },
-                            {
-                                confirmingId = pending.id
-                                confirm = Trigger.SOS
-                            },
-                        )
-                        return@Column
-                    }
-                    if (simulation > 0) {
-                        Countdown(
-                            "High heart rate",
-                            simulation,
-                            true,
-                            { center.finishPractice() },
-                            {},
-                        )
-                        return@Column
-                    }
                     manual?.let { e ->
                         Heading("Send separately · Confirm in Messages")
                         p.active.forEach { a ->
@@ -476,7 +455,13 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                                             if ((a.fields ?: p.defaults).needsLocation)
                                                 ctx.position()
                                             else null
-                                        val body = center.text(e, p, a, point)
+                                        val body = try {
+                                            center.text(e, p, a, point)
+                                        } catch (error: Exception) {
+                                            if (error is kotlinx.coroutines.CancellationException) throw error
+                                            status = "Message unavailable. Check your emergency settings."
+                                            return@launch
+                                        }
                                         runCatching {
                                                 ctx.startActivity(
                                                     Intent(
@@ -537,7 +522,7 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                                 }
                                 if (events.isNotEmpty()) {
                                     if (
-                                        events.first().phase == "Manual only" &&
+                                        events.first().phase == "Manual only" && events.first().canPrepare() &&
                                             p.ready &&
                                             events.first().revision == p.revision
                                     ) {
@@ -605,6 +590,11 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                                 }
                             if (page == "Delivery and permissions") Panel {
                                 Heading("Delivery")
+                                OverlayOption()
+                                if (BuildConfig.DIRECT_SMS) Text(
+                                    "Direct SMS can run while the screen is off or locked. Keep the phone powered on with SMS service. After a restart, unlock it first.",
+                                    style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                                )
                                 Text("Notifications · " + if (ctx.alertable()) "Allowed" else "Action required")
                                 if (BuildConfig.DIRECT_SMS) Text("Countdown · " + if (ctx.exact() && ctx.boot() >= 0) "Available" else "Action required")
                                 Text("SMS · " + if (direct) "Direct" else "Confirm each message")
@@ -713,12 +703,12 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                                 )
                             }
                             if (page == "Practice and testing") {
+                                Panel { OverlayOption() }
                                 Text("Practice the countdown without sending a message. The separate test message uses real SMS.")
                                 TonalPillButton(
                                     "Try a simulation",
                                     {
                                         center.rehearse()
-                                        simulation = SystemClock.elapsedRealtime() + 60000
                                     },
                                 )
                                 if (p.ready)
@@ -744,7 +734,7 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                 val last =
                     events.firstOrNull {
                         it.phase in listOf("Submitted", "Check delivery") &&
-                            it.items().first().kind !in listOf(Trigger.SAFE, Trigger.TEST)
+                            it.canPrepare()
                     }
                 receipts
                     .filter { it.event == last?.id }
