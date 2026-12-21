@@ -839,8 +839,10 @@ fun OneUiBottomBar(selectedRoute: String, onSelect: (String) -> Unit) {
 }
 
 internal fun inboundRoute(route: String): String = when {
+    route == PhoneRoutes.BP_CALIBRATION -> Routes.BP_CALIBRATION
+    route == PhoneRoutes.DEV_MODE_HELP -> Routes.DEV_MODE_HELP
     route in setOf(
-        PhoneRoutes.PROFILE, PhoneRoutes.BP_CALIBRATION, PhoneRoutes.DEV_MODE_HELP, Routes.SETTINGS, Routes.UPDATES,
+        PhoneRoutes.PROFILE, Routes.BP_CALIBRATION, Routes.DEV_MODE_HELP, Routes.SETTINGS, Routes.UPDATES,
         PhoneNotifier.UPDATES_INSTALL_ROUTE, Routes.HEART_RATE, Routes.ECG, Routes.BLOOD_PRESSURE, Routes.POSTURAL,
         Routes.ALERTS, Routes.REPORTS, Routes.HISTORY,
     ) -> route
