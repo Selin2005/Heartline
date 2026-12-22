@@ -18,12 +18,13 @@ import com.heartline.wear.sensor.FakeSensorGateway
 import com.heartline.wear.sensor.SensorProblem
 import com.heartline.wear.ui.LauncherState
 import com.heartline.wear.ui.LauncherViewModel
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -32,7 +33,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class WatchStoreTest {
@@ -72,6 +72,25 @@ class WatchStoreTest {
         assertTrue(store.pending().isEmpty())
         assertEquals(listOf("a"), store.recent.first().map { it.id })
         assertNull(db.records().get("a")!!.wavePath)
+    }
+
+    @Test
+    fun pendingWavesDoNotDisplaceDeliveredHistory() = runBlocking {
+        val dao = db.records()
+        for (i in 1..5) {
+            val (meta, wave) = ecg("r$i", i.toLong())
+            store.add(meta, wave)
+            if (i <= 3) store.markDelivered(meta.id)
+        }
+
+        dao.prune(keep = 2)
+        assertEquals(listOf("r5", "r4", "r3", "r2"), store.recent.first().map { it.id })
+        val pending = store.pending()
+        assertEquals(listOf("r4", "r5"), pending.map { it.meta.id })
+        assertTrue(pending.all { it.wave != null })
+
+        dao.prune(keep = 0)
+        assertEquals(listOf("r5", "r4"), store.recent.first().map { it.id })
     }
 
     @Test
