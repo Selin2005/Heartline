@@ -191,7 +191,7 @@ class PhoneSyncEngine(
     private val onError: (path: String, error: Throwable) -> Unit = { _, _ -> }
 ) {
     private val metas = mutableMapOf<String, RecordMeta>()
-    private val waves = mutableMapOf<String, FloatArray>()
+    private val waves = mutableMapOf<String, WaveCodec.Wave>()
     private val lock = Mutex()
 
     /** Safe to call concurrently (listener callbacks arrive on arbitrary threads). */
@@ -212,6 +212,7 @@ class PhoneSyncEngine(
                     waves.remove(meta.id)
                     ack(meta.id)
                 } else {
+                    require(meta.sampleCount >= 0) { "Negative sample count" }
                     metas[meta.id] = meta
                     tryComplete(meta.id)
                 }
@@ -268,7 +269,7 @@ class PhoneSyncEngine(
             envelope.path.startsWith(Protocol.RECORD_WAVE_PREFIX) -> {
                 val id = envelope.path.removePrefix(Protocol.RECORD_WAVE_PREFIX)
                 if (erasures?.removed(id) == true || sink.contains(id)) return
-                waves[id] = WaveCodec.decode(envelope.data).samples
+                waves[id] = WaveCodec.decode(envelope.data)
                 tryComplete(id)
             }
         }
@@ -326,9 +327,18 @@ class PhoneSyncEngine(
 
     private suspend fun tryComplete(id: String) {
         val meta = metas[id] ?: return
-        val wave = waves[id]
-        if (meta.sampleCount > 0 && wave == null) return
-        sink.save(meta, wave)
+        // A summary needs no channel. For a recording, validate both halves before acknowledging it.
+        val samples = if (meta.sampleCount == 0) {
+            null
+        } else {
+            val wave = waves[id] ?: return
+            if (wave.kindOrdinal != meta.kind.ordinal || wave.sampleRateHz != meta.sampleRateHz || wave.samples.size != meta.sampleCount) {
+                waves.remove(id) // Keep the metadata for a retry, whichever half arrived first.
+                throw IllegalArgumentException("Wave does not match record metadata")
+            }
+            wave.samples
+        }
+        sink.save(meta, samples)
         metas.remove(id)
         waves.remove(id)
         ack(id)

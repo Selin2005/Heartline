@@ -180,6 +180,62 @@ class SyncTest {
     }
 
     @Test
+    fun mismatchedWavesWaitForACorrectRetryInEitherOrder() = runTest {
+        val item = ecgItem("ecg")
+        val meta = Envelope(Protocol.RECORD_META, Protocol.json.encodeToString(item.meta).encodeToByteArray())
+        val samples = requireNotNull(item.wave)
+        fun wave(kind: RecordKind = RecordKind.ECG, rate: Int = 500, values: FloatArray = samples) =
+            Envelope(Protocol.wavePath(item.meta.id), WaveCodec.encode(kind.ordinal, rate, values))
+
+        val mismatches = listOf(wave(kind = RecordKind.BLOOD_PRESSURE), wave(rate = 250), wave(values = samples.copyOf(100)))
+        for (mismatch in mismatches) {
+            for (waveFirst in listOf(true, false)) {
+                val (watchSide, phoneSide) = InMemoryTransport.pair()
+                val sink = MemorySink()
+                val errors = mutableListOf<Throwable>()
+                val phone = PhoneSyncEngine(phoneSide, sink, onError = { _, error -> errors += error })
+                val ack = async(start = CoroutineStart.UNDISPATCHED) { watchSide.incoming.first() }
+                phone.handle(if (waveFirst) mismatch else meta)
+                phone.handle(if (waveFirst) meta else mismatch)
+                yield()
+                assertTrue(sink.saved.isEmpty())
+                assertFalse(ack.isCompleted)
+                assertEquals(1, errors.size)
+
+                phone.handle(wave())
+                assertEquals(Protocol.RECORD_ACK, ack.await().path)
+                assertEquals(1, sink.saveCount)
+                assertArrayEquals(samples, sink.saved.getValue(item.meta.id).second, 0f)
+            }
+        }
+    }
+
+    @Test
+    fun summaryOnlyRecordsNeverPickUpAnUnrelatedWave() = runTest {
+        val sink = MemorySink()
+        val phone = PhoneSyncEngine(InMemoryTransport.pair().second, sink)
+        val meta = bpItem("summary").meta
+        phone.handle(Envelope(Protocol.wavePath(meta.id), WaveCodec.encode(0, 500, floatArrayOf(1f))))
+        phone.handle(Envelope(Protocol.RECORD_META, Protocol.json.encodeToString(meta).encodeToByteArray()))
+        assertEquals(meta to null, sink.saved.getValue(meta.id))
+    }
+
+    @Test
+    fun aNegativeSampleCountIsNotASummary() = runTest {
+        val sink = MemorySink()
+        val failed = mutableListOf<String>()
+        val phone = PhoneSyncEngine(InMemoryTransport.pair().second, sink, onError = { path, _ -> failed += path })
+        val meta = bpItem("summary").meta
+        fun message(count: Int) =
+            Envelope(Protocol.RECORD_META, Protocol.json.encodeToString(meta.copy(sampleCount = count)).encodeToByteArray())
+        phone.handle(message(-1))
+        assertTrue(sink.saved.isEmpty())
+        assertEquals(listOf(Protocol.RECORD_META), failed)
+        phone.handle(message(0))
+        assertEquals(meta to null, sink.saved.getValue(meta.id))
+    }
+
+    @Test
     fun aMessageThatCannotBeReadIsReported() = runTest {
         val (watchSide, phoneSide) = InMemoryTransport.pair()
         val failed = mutableListOf<String>()
