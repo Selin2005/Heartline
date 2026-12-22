@@ -31,7 +31,9 @@ ID and the same signing key**, so the phone and watch apps are always built and 
 ## Rules
 - **Idempotent:** IDs are UUIDs. The phone never stores a record twice, but acknowledges it again.
 - **Ordering:** meta and waveform may arrive in any order. The record is stored once both have
-  arrived (or the meta alone when `sampleCount = 0`).
+  arrived (or the meta alone when `sampleCount = 0`). The waveform kind, sample rate and sample
+  count must match the metadata. A mismatch discards the waveform without acknowledging the
+  record, so the watch can retry.
 - **Durability on the watch:** records and messages stay in Room (`records`, `messages`) until
   acknowledged. `SyncWorker` retries with exponential backoff; messages older than 7 days are
   dropped.
