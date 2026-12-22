@@ -112,18 +112,27 @@ object StressBaseline {
 
     fun normal(history: StressHistory, today: Long): Normal? {
         val days = history.days.filter { it.day in (today - WINDOW_DAYS + 1)..today && !it.unusual }
-        val ln = days.flatMap { it.awakeLn }.map { it.toDouble() }
+        val ln = days.samples { it.awakeLn }
         if (ln.isEmpty()) return null
-        val bpm = days.flatMap { it.awakeBpm }.map { it.toDouble() }
-        val lnMed = median(ln)
-        val bpmMed = median(bpm)
-        return Normal(
-            lnMed,
-            (MAD_TO_SD * median(ln.map { abs(it - lnMed) })).coerceAtLeast(MIN_LN_SD),
-            bpmMed,
-            (MAD_TO_SD * median(bpm.map { abs(it - bpmMed) })).coerceAtLeast(MIN_BPM_SD),
-            ln.size
-        )
+        val bpm = days.samples { it.awakeBpm }
+        val lnMed = ln.medianInPlace()
+        val bpmMed = bpm.medianInPlace()
+        return Normal(lnMed, ln.spreadInPlace(lnMed, MIN_LN_SD), bpmMed, bpm.spreadInPlace(bpmMed, MIN_BPM_SD), ln.size)
+    }
+
+    // Copy directly into a scratch array: sorting and taking deviations must not change history.
+    private fun List<StressDay>.samples(read: (StressDay) -> List<Number>): DoubleArray {
+        val values = DoubleArray(sumOf { read(it).size })
+        var index = 0
+        for (day in this) {
+            for (sample in read(day)) values[index++] = sample.toDouble()
+        }
+        return values
+    }
+
+    private fun DoubleArray.spreadInPlace(center: Double, floor: Double): Double {
+        for (i in indices) this[i] = abs(this[i] - center)
+        return (MAD_TO_SD * medianInPlace()).coerceAtLeast(floor)
     }
 
     /** The 0–100 score of a window: personal, blended with the population score while learning. */
@@ -139,7 +148,9 @@ object StressBaseline {
 
     fun nightLn(history: StressHistory, day: Long): Double? = history.days.firstOrNull {
         it.day == day
-    }?.sleepLn?.takeIf { it.size >= MIN_NIGHT_WINDOWS }?.let { median(it.map(Float::toDouble)) }
+    }?.sleepLn?.takeIf { it.size >= MIN_NIGHT_WINDOWS }?.let { values ->
+        DoubleArray(values.size) { values[it].toDouble() }.medianInPlace()
+    }
 
     fun limits(history: StressHistory, today: Long): StressLimits {
         val n = normal(history, today)
@@ -149,7 +160,7 @@ object StressBaseline {
         val before = history.days.filter { it.day in (today - WINDOW_DAYS + 1)..(today - 7) && !it.unusual }.flatMap { it.scores }
         val weekAbove = if (week.size >= 30 && before.size >= 60) (week.average() - before.average()).roundToInt() else null
         val lastNight = nightLn(history, today)
-        val usualNight = nights.takeIf { it.size >= 3 }?.let { median(it) }
+        val usualNight = nights.takeIf { it.size >= 3 }?.toDoubleArray()?.medianInPlace()
         // The insight needs a clearly higher week and recovery in sleep below the usual too.
         val nightsLower =
             usualNight != null && (0..2).mapNotNull { nightLn(history, today - it) }.let { l -> l.size >= 2 && l.average() < usualNight }
@@ -168,14 +179,10 @@ object StressBaseline {
 
     fun dayOf(ms: Long, context: HrContext, zone: ZoneId) = HeartBaseline.dayOf(ms, context, zone)
 
-    private fun median(values: List<Double>) = values.sorted().let {
-        if (it.size % 2 ==
-            1
-        ) {
-            it[it.size / 2]
-        } else {
-            (it[it.size / 2 - 1] + it[it.size / 2]) / 2
-        }
+    private fun DoubleArray.medianInPlace(): Double {
+        sort()
+        val mid = size / 2
+        return if (size % 2 == 1) this[mid] else (this[mid - 1] + this[mid]) / 2
     }
 }
 
