@@ -27,6 +27,21 @@ class HrBucketsTest {
     }
 
     @Test
+    fun narrowRangesStayOnTenBpmSteps() {
+        val axis = HrBuckets.axis(listOf(RangeBucket(0, 60, 70, 65)))
+        assertEquals(0, axis.first % 10)
+        assertEquals(0, axis.last % 10)
+        assertTrue(axis.first <= 55 && axis.last >= 75)
+    }
+
+    @Test
+    fun theLowerBoundDoesNotShrinkTheChart() {
+        val axis = HrBuckets.axis(listOf(RangeBucket(0, 30, 32, 31)))
+        assertEquals(20..60, axis)
+        assertEquals(40..120, HrBuckets.axis(emptyList()))
+    }
+
+    @Test
     fun axisIsRoundAndTallEnough() {
         val axis = HrBuckets.axis(listOf(RangeBucket(0, 58, 64, 60)))
         assertTrue(axis.first % 10 == 0 && axis.last % 10 == 0)
