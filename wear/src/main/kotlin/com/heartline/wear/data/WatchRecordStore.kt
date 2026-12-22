@@ -11,24 +11,26 @@ import com.heartline.shared.sync.OutboxItem
 import com.heartline.shared.sync.PendingMessage
 import com.heartline.shared.sync.Protocol
 import com.heartline.shared.sync.WaveCodec
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
-import java.io.File
 
 /** Stores finished measurements and serves them to the sync engine as the outbox. */
 class WatchRecordStore(
     private val dao: WatchRecordDao,
     private val root: File,
     private val messages: MessageDao? = null,
-    private val now: () -> Long = System::currentTimeMillis,
+    private val now: () -> Long = System::currentTimeMillis
 ) : Outbox {
     val recent: Flow<List<RecordMeta>> = dao.recent().map { list -> list.map { Protocol.json.decodeFromString<RecordMeta>(it.metaJson) } }
 
     /** A longer history (newest first) for streaks and the user's usual ranges. */
-    val history: Flow<List<RecordMeta>> = dao.recent(HISTORY).map { list -> list.map { Protocol.json.decodeFromString<RecordMeta>(it.metaJson) } }
+    val history: Flow<List<RecordMeta>> = dao.recent(HISTORY).map { list ->
+        list.map { Protocol.json.decodeFromString<RecordMeta>(it.metaJson) }
+    }
 
     suspend fun add(meta: RecordMeta, wave: FloatArray?) {
         val path = wave?.let {
@@ -77,10 +79,16 @@ class WatchRecordStore(
         }
     }
 
+    private fun sessionFiles() = File(root, SESSIONS).listFiles { file -> file.extension == "hlbp" }.orEmpty()
+
     override suspend fun pendingSessions(): List<Pair<String, ByteArray>> = withContext(Dispatchers.IO) {
-        File(root, SESSIONS).listFiles().orEmpty().filter { it.extension == "hlbp" }.sortedBy { it.lastModified() }
-            .map { it.nameWithoutExtension to it.readBytes() }
+        sessionFiles().sortedBy { it.lastModified() }.map { it.nameWithoutExtension to it.readBytes() }
     }
+
+    /** Check every queue after sending without reading waveforms, message bodies or session logs a second time. */
+    suspend fun hasPending(): Boolean = dao.hasPending() ||
+        messages?.hasPending() == true ||
+        withContext(Dispatchers.IO) { sessionFiles().isNotEmpty() }
 
     override suspend fun markDelivered(id: String) {
         withContext(Dispatchers.IO) { File(File(root, SESSIONS), "$id.hlbp").delete() }
