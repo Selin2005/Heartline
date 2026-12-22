@@ -78,6 +78,14 @@ class MeasureSessionTest {
         assertEquals("rec", manager.state.value!!.recordId)
     }
 
+    @Test fun serviceFailureIsNotReportedAsAnUnpairedWatch() {
+        probe = PeerProbe.SERVICES_UNAVAILABLE
+        manager.start(Metric.HEART_RATE)
+        scope.runCurrent()
+        assertEquals(MeasureIssue.LINK_UNAVAILABLE, manager.state.value!!.issue)
+        assertTrue(opened.isEmpty())
+    }
+
     @Test fun noWatchIsSaidAtOnce() {
         probe = PeerProbe.NO_DEVICE
         manager.start(Metric.HEART_RATE)

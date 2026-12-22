@@ -85,15 +85,19 @@ class WatchOpener(private val opener: RemoteOpener, private val transport: DataL
         else -> OpenResult.NO_WATCH
     }
 
+    val restored get() = transport.restored
+
+    suspend fun checkReply() = transport.testLink()
+
     suspend fun probe(): WatchLinkUi {
         val probe = transport.probe()
-        val name = if (probe == PeerProbe.REACHABLE) transport.peers().firstOrNull()?.displayName else null
-        return WatchLinkUi(probe, name)
+        val name = if (probe == PeerProbe.REACHABLE) transport.peerName else null
+        return WatchLinkUi(probe, name, transport.diagnostics())
     }
 }
 
 /** What the phone can see of the watch: a connected watch running Heartline, a watch without it, or none. */
-data class WatchLinkUi(val probe: PeerProbe, val name: String? = null)
+data class WatchLinkUi(val probe: PeerProbe, val name: String? = null, val details: String = "")
 
 /** Deep-link routes (heartline://phone/<route>) and where they land in the phone app. */
 object PhoneRoutes {

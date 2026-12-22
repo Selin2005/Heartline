@@ -1091,4 +1091,6 @@
     <string name="measure_issue_other">Something went wrong</string>
     <string name="measure_issue_other_body">Try again, or measure on the watch.</string>
     <string name="help_history">Emergency alerts</string>
+    <string name="measure_link_unavailable">Watch connection unavailable</string>
+    <string name="measure_link_help">Run diagnostics in Settings → Watch connection and check Google Play services. You can still measure on your watch.</string>
 </resources>

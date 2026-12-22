@@ -30,7 +30,9 @@ internal class ReportDocument(
     private val age: String?,
 ) {
     private val res = context.resources
-    private val groups = source.rows.groupBy { it.metric }
+    private val groups = source.rows.groupBy { it.metric }.toMutableMap().apply {
+        if (!source.rises?.events.isNullOrEmpty()) putIfAbsent(Metric.HEART_RATE, emptyList())
+    }
     private val hourly = source.detail == Detail.HOUR || source.detail == Detail.AUTO && source.period.days == 1
     private val dates = source.period.label() + "  ·  " + source.period.zone.id
     private val ink = Color.rgb(24, 29, 34)

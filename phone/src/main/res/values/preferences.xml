@@ -31,7 +31,7 @@
     <string name="pref_widget_hint">Touch and hold an empty space on your home screen, choose Widgets and look for Heartline. Touch and hold a widget to resize or edit it.</string>
     <string name="pref_widget_title">Home screen widgets</string>
     <string name="pref_add_tiles_hint">Add a tile in Quick Settings to start a measurement without opening Heartline first.</string>
-    <string name="pref_connection">Connected watch</string>
+    <string name="pref_connection">Watch connection</string>
     <string name="pref_connection_active">When your watch is connected, it can send results and receive settings.</string>
     <string name="pref_connection_pending">Changes are saved on this phone. Connect the watch to sync them.</string>
     <string name="pref_sensors">Sensor setup guide</string>

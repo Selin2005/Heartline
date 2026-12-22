@@ -54,6 +54,10 @@ class HeartRepositoryTest {
         assertEquals(1, dao.result("event", "recipient", 0, "Delivered"))
         assertEquals(0, dao.result("event", "recipient", 0, "Sent"))
         assertEquals("Delivered", dao.parts("event").single().status)
+        assertEquals(0, dao.undeliverable("event", "recipient", 0))
+        dao.claim(listOf(part.copy(event = "other", status = "Sent")))
+        assertEquals(1, dao.undeliverable("other", "recipient", 0))
+        assertEquals("Failed", dao.parts("other").single().status)
     }
 
     @Before

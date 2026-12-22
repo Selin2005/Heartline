@@ -218,7 +218,34 @@ class WatchLinkViewModel(private val opener: WatchOpener, status: PhoneStatusPub
     val link: StateFlow<WatchLinkUi?> = probe.asStateFlow()
     val setupComplete: StateFlow<Boolean> = status.status.map { it.setupComplete }.stateIn(viewModelScope, WHILE_SUBSCRIBED, false)
 
-    fun refresh() = viewModelScope.launch { probe.value = opener.probe() }
+    private var checking: kotlinx.coroutines.Job? = null
+
+    init {
+        viewModelScope.launch {
+            opener.restored.collect {
+                if (checking?.isActive != true && probe.subscriptionCount.value > 0) refresh()
+            }
+        }
+    }
+
+    fun refresh() = check(false)
+    fun diagnose() = check(true)
+
+    private fun check(test: Boolean): kotlinx.coroutines.Job {
+        checking?.cancel()
+        return viewModelScope.launch {
+            if (test) probe.value = null
+            var state = opener.probe()
+            if (test && state.probe == com.heartline.shared.sync.PeerProbe.REACHABLE) {
+                val replied = opener.checkReply()
+                state = opener.probe()
+                if (!replied && state.probe == com.heartline.shared.sync.PeerProbe.REACHABLE) {
+                    state = state.copy(probe = com.heartline.shared.sync.PeerProbe.LIMITED, details = "No reply · Check the watch app version\n" + state.details)
+                }
+            }
+            probe.value = state
+        }.also { checking = it }
+    }
 
     fun openWatchApp() = viewModelScope.launch { opener.open("") }
 }

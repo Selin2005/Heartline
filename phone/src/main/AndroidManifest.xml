@@ -19,6 +19,7 @@
 
     <!-- "Share with AI": which assistant apps are installed and accept shares (package visibility). -->
     <queries>
+        <package android:name="com.android.vending" />
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="*/*" />

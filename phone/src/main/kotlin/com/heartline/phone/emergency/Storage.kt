@@ -41,7 +41,10 @@ data class Episode(
         emptyList()
     }
 
-    fun canPrepare() = items().firstOrNull()?.kind?.let { it != Trigger.SAFE && it != Trigger.TEST } == true
+    fun isTest() = items().singleOrNull()?.kind == Trigger.TEST
+    fun canPrepare() = isTest() || items().let { signals ->
+        signals.isNotEmpty() && signals.none { it.kind == Trigger.SAFE || it.kind == Trigger.TEST }
+    }
 }
 
 @Entity(tableName = "emergency_delivery", primaryKeys = ["event", "person", "part"])
@@ -79,6 +82,10 @@ interface EmergencyDao {
     )
     suspend fun result(id: String, person: String, part: Int, status: String): Int
 
+    /** Only a final carrier delivery report can supersede Sent, never a delayed send callback. */
+    @Query("UPDATE emergency_delivery SET status='Failed' WHERE event=:id AND person=:person AND part=:part AND status IN ('Unknown','Submitted','Sent')")
+    suspend fun undeliverable(id: String, person: String, part: Int): Int
+
     @Query("UPDATE emergency_delivery SET status=:state WHERE event=:id AND person=:person AND status='Unknown'")
     suspend fun updateParts(id: String, person: String, state: String)
 
@@ -93,7 +100,7 @@ interface EmergencyDao {
     @Query("SELECT * FROM emergency_delivery WHERE event=:id")
     suspend fun parts(id: String): List<Receipt>
 
-    @Query("SELECT * FROM emergency_events WHERE phase IN ('Detected','Checking','Submitting') ORDER BY `at`")
+    @Query("SELECT * FROM emergency_events WHERE phase IN ('Detected','Checking','Submitting','Waiting for settings') ORDER BY `at`")
     suspend fun unfinished(): List<Episode>
 
     @Query("DELETE FROM emergency_events WHERE id=:id AND phase='Detected'")

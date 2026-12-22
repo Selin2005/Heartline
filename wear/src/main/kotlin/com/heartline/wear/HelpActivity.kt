@@ -61,9 +61,17 @@ class HelpActivity : ComponentActivity() {
                 var busy by remember { mutableStateOf(prefs.getString("submitted", null) == id) }
                 var status by remember { mutableStateOf("") }
                 var left by remember { mutableLongStateOf(due - System.currentTimeMillis()) }
+                var matched by remember { mutableStateOf(prefs.getString("id", null) == id) }
                 val scope = rememberCoroutineScope()
                 fun send(action: String) {
                     if (busy && action != "status") return
+                    if (action == "cancel" || action == "now") {
+                        if (prefs.getString("id", null) != id || prefs.getLong("due", 0L) <= System.currentTimeMillis()) {
+                            status = "Countdown ended. Check your phone."
+                            busy = true
+                            return
+                        }
+                    }
                     busy = true
                     if (action == "sos" || action == "now") prefs.edit().putString("submitted", id).apply()
                     status = if (action == "cancel") "Cancelling…" else "Contacting phone…"
@@ -87,7 +95,12 @@ class HelpActivity : ComponentActivity() {
                 LaunchedEffect(id) {
                     var retries = 0
                     while (true) {
-                        left = due - System.currentTimeMillis()
+                        matched = prefs.getString("id", null) == id
+                        left = if (matched) prefs.getLong("due", 0) - System.currentTimeMillis() else 0L
+                        if (!matched && (active || fromNotice) && !prefs.contains("result:$id")) {
+                            status = "This countdown is no longer active. Check your phone."
+                            break
+                        }
                         if (prefs.contains("result:$id")) {
                             status = prefs.getString("result:$id", "").orEmpty()
                             offerDialer = !practice && status in listOf(
@@ -95,7 +108,7 @@ class HelpActivity : ComponentActivity() {
                                 "Confirm on phone", "Unavailable", "Check delivery", "Expired", "Failed", "Partial", "Unknown",
                             )
                             busy = true
-                            if (status in setOf("Delivered", "Cancelled", "Failed", "Practice complete")) break
+                            if (status in setOf("Delivered", "Cancelled", "Failed", "Practice complete", "Expired", "Replaced by SOS")) break
                         }
                         if (!practice && (busy || (active && left <= 0)) && ++retries % 40 == 0 && retries <= 240) {
                             launch { runCatching { transport.sendToOne("/hl/v1/help", "status|$id".encodeToByteArray()) } }
@@ -105,7 +118,7 @@ class HelpActivity : ComponentActivity() {
                 }
                 val expired =
                     (active && left <= 0) ||
-                        (fromNotice && (!active || id != intent.getStringExtra("cancelId")))
+                        (fromNotice && (!active || !matched))
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (active && !expired)
                         Canvas(Modifier.fillMaxSize().padding(4.dp)) {
@@ -126,7 +139,7 @@ class HelpActivity : ComponentActivity() {
                     ) {
                         if (practice) Text("Simulation · No SMS")
                         Text(
-                            if (active) "Help · ${((left + 999) / 1000).coerceAtLeast(0)}s"
+                            if (active && !expired) "Help · ${((left + 999) / 1000).coerceAtLeast(0)}s"
                             else "Request help",
                             textAlign = TextAlign.Center,
                         )
@@ -213,6 +226,10 @@ class HelpActivity : ComponentActivity() {
             val due = a[2].toLongOrNull() ?: return
             val left = due - System.currentTimeMillis()
             if (left !in 1..62000) return
+            val existing = prefs.getLong("due", 0)
+            if (existing > System.currentTimeMillis() && existing > due &&
+                prefs.getString("id", "") != a[1] && !prefs.getString("id", "").orEmpty().startsWith("practice-")
+            ) return
             prefs.edit().putString("id", a[1]).putLong("due", due).apply()
             manager.createNotificationChannel(
                 NotificationChannel(

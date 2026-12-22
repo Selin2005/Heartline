@@ -17,14 +17,27 @@ enum class PeerProbe {
     APP_MISSING,
 
     /** Heartline is installed on a connected phone. */
-    REACHABLE
+    REACHABLE,
+    SERVICES_UNAVAILABLE,
+    LIMITED,
+    UPDATE_REQUIRED
 }
 
 interface PeerDirectory {
     suspend fun probe(): PeerProbe
 }
 
-enum class LinkStage { CHECKING, NO_DEVICE, APP_MISSING, NO_RESPONSE, INCOMPATIBLE, CONNECTED }
+enum class LinkStage {
+    CHECKING,
+    SERVICES_UNAVAILABLE,
+    LIMITED,
+    UPDATE_REQUIRED,
+    NO_DEVICE,
+    APP_MISSING,
+    NO_RESPONSE,
+    INCOMPATIBLE,
+    CONNECTED
+}
 
 /** A [PhoneStatus] and when it arrived (watch clock). */
 data class StampedStatus(val status: PhoneStatus, val receivedAtMs: Long)
@@ -58,6 +71,9 @@ class WatchLinkChecker(
         when (probe) {
             PeerProbe.NO_DEVICE -> return LinkState(LinkStage.NO_DEVICE)
             PeerProbe.APP_MISSING -> return LinkState(LinkStage.APP_MISSING)
+            PeerProbe.SERVICES_UNAVAILABLE -> return LinkState(LinkStage.SERVICES_UNAVAILABLE)
+            PeerProbe.UPDATE_REQUIRED -> return LinkState(LinkStage.UPDATE_REQUIRED)
+            PeerProbe.LIMITED -> return LinkState(LinkStage.LIMITED)
             PeerProbe.REACHABLE -> Unit
         }
         val answered = answeredAtMs
@@ -77,5 +93,43 @@ class WatchLinkChecker(
             !reply.status.isCompatible() -> LinkState(LinkStage.INCOMPATIBLE, reply.status)
             else -> LinkState(LinkStage.CONNECTED, reply.status).also { answeredAtMs = clock() }
         }
+    }
+}
+
+/** A failed service call is never evidence that a device is unpaired. */
+class ServiceRetry(private val clock: () -> Long) {
+    private val waits = longArrayOf(5, 15, 30, 60, 300)
+    private var step = 0
+
+    @Volatile private var next = 0L
+
+    @Volatile var reason: String? = null
+        private set
+
+    fun remaining() = (next - clock()).coerceAtLeast(0L)
+
+    @Synchronized
+    fun failed(code: String): Boolean {
+        val changed = reason != code
+        reason = code
+        if (changed) step = 0
+        if (changed || remaining() == 0L) {
+            next = clock() + waits[step] * 1000
+            step = (step + 1).coerceAtMost(waits.lastIndex)
+        }
+        return changed
+    }
+
+    @Synchronized
+    fun recovered() {
+        next = 0L
+        step = 0
+        reason = null
+    }
+
+    fun problem(recentInput: Boolean): PeerProbe = when {
+        reason == "SERVICE_VERSION_UPDATE_REQUIRED" -> PeerProbe.UPDATE_REQUIRED
+        recentInput -> PeerProbe.LIMITED
+        else -> PeerProbe.SERVICES_UNAVAILABLE
     }
 }

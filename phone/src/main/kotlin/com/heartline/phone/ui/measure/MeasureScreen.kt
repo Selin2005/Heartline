@@ -249,7 +249,7 @@ private fun FailedCard(issue: MeasureIssue, accent: Color, actions: MeasureActio
                 MeasureIssue.CANCELLED -> Unit
                 else -> PillButton(stringResource(R.string.measure_try_again), actions.onRetry, Modifier.fillMaxWidth(), accent)
             }
-            if (issue != MeasureIssue.NO_WATCH && issue != MeasureIssue.NEEDS_CALIBRATION) {
+            if (issue != MeasureIssue.LINK_UNAVAILABLE && issue != MeasureIssue.NO_WATCH && issue != MeasureIssue.NEEDS_CALIBRATION) {
                 TonalPillButton(stringResource(R.string.measure_open_on_watch), actions.onOpenOnWatch, Modifier.fillMaxWidth(), accent)
             }
         }
@@ -336,6 +336,7 @@ private fun tips(metric: Metric): Int = when (metric) {
 }
 
 private fun issueTitle(issue: MeasureIssue): Int = when (issue) {
+    MeasureIssue.LINK_UNAVAILABLE -> R.string.measure_link_unavailable
     MeasureIssue.NO_WATCH -> R.string.measure_issue_no_watch
     MeasureIssue.WATCH_OUTDATED -> R.string.measure_issue_outdated
     MeasureIssue.NO_RESPONSE -> R.string.measure_issue_no_response
@@ -356,6 +357,7 @@ private fun issueTitle(issue: MeasureIssue): Int = when (issue) {
 }
 
 private fun issueBody(issue: MeasureIssue): Int = when (issue) {
+    MeasureIssue.LINK_UNAVAILABLE -> R.string.measure_link_help
     MeasureIssue.NO_WATCH -> R.string.open_result_no_watch
     MeasureIssue.WATCH_OUTDATED -> R.string.measure_issue_outdated_body
     MeasureIssue.LOST -> R.string.dash_measure_lost

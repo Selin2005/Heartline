@@ -457,4 +457,6 @@
     <string name="body_verify_inputs">Check height and weight before comparing this estimate.</string>
     <string name="help_label">Request help</string>
     <string name="help_description">Ask your phone to contact trusted people by SMS</string>
+    <string name="services_title">Watch services unavailable</string>
+    <string name="services_body">Check Google Play services on this watch and try again.</string>
 </resources>

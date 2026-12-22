@@ -93,7 +93,11 @@ class EmergencyCenter(
                 val current = dao.directory()
                 require(current == null || Vault.open(current).revision == next.revision)
                 check(dao.pending() == null) { "Resolve the current alert first" }
-                dao.save(Vault.seal(p))
+                db.withTransaction {
+                    dao.save(Vault.seal(p))
+                    check(Vault.open(dao.directory()) == p)
+                }
+                HLog.i("Heartline/Emergency", "Contacts verified after save: active=${p.active.size}")
                 watch(if (p.ready) "guide|setup|on" else "guide|setup|off")
                 p
             }
@@ -178,6 +182,7 @@ class EmergencyCenter(
         lock.withLock {
             finishPractice()
             dao.pending()?.let { stop(it, "Cancelled") }
+            app.getSystemService(NotificationManager::class.java).cancel(NOTICE)
             dao.prune(Long.MAX_VALUE)
             dao.clear()
             if (reset) {
@@ -247,7 +252,9 @@ class EmergencyCenter(
                 }
             }
             for (item in dao.unfinished()) {
-                if (item.phase == "Submitting") {
+                if (item.phase == "Waiting for settings") {
+                    retrySettings(item.id)
+                } else if (item.phase == "Submitting") {
                     // Never replay a carrier handoff whose outcome is uncertain.
                     val unknown = item.copy(phase = "Unknown")
                     dao.update(unknown)
@@ -285,6 +292,47 @@ class EmergencyCenter(
             from,
         )
 
+    // Bind retries to the exact encrypted directory that existed when the alert arrived.
+    private fun Directory.token() = UUID.nameUUIDFromBytes(payload).toString()
+
+    private fun retrySettings(id: String) {
+        scope.launch(Dispatchers.IO) {
+            for (seconds in listOf(1L, 5L, 15L, 30L, 60L)) {
+                kotlinx.coroutines.delay(seconds * 1000)
+                try {
+                    lock.withLock {
+                        val item = dao.event(id)?.takeIf { it.phase == "Waiting for settings" } ?: return@launch
+                        val same = item.boot >= 0 && app.boot() == item.boot && dao.directory()?.token() == item.revision
+                        if (!same || System.currentTimeMillis() - item.at !in 0L..120000L || !authorized()) {
+                            dao.update(item.copy(phase = "Expired"))
+                            return@launch
+                        }
+                        val p = config()
+                        val checked = item.copy(revision = p.revision, phase = "Detected")
+                        if (checked.eligible(p, app.boot())) {
+                            dao.update(checked)
+                            begin(checked, p)
+                        } else dao.update(item.copy(phase = "Off"))
+                        return@launch
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    HLog.w("Heartline/Emergency", "Settings retry failed: ${error.javaClass.simpleName}")
+                }
+            }
+            try {
+                lock.withLock {
+                    dao.event(id)?.takeIf { it.phase == "Waiting for settings" }?.let {
+                        dao.update(it.copy(phase = "Unavailable"))
+                    }
+                }
+            } catch (failure: android.database.sqlite.SQLiteException) {
+                HLog.w("Heartline/Emergency", "Cannot close deferred alert: ${failure.javaClass.simpleName}")
+            }
+        }
+    }
+
     /** The alert and its durable dispatch intent commit together, including on a watch resend. */
     suspend fun store(alert: HealthAlert, row: AlertEntity): Long {
         val signal = alert.signal(System.currentTimeMillis())
@@ -296,6 +344,22 @@ class EmergencyCenter(
                 throw cancelled
             } catch (_: Exception) {
                 null
+            }
+            if (p == null && authorized()) {
+                val directory = dao.directory() ?: return@withLock db.heart().insertAlert(row)
+                val waiting = episode(alert.id, alert.atMs, signal, Protection(revision = directory.token()), "Waiting for settings", "Health alert")
+                val result = db.withTransaction {
+                    val inserted = db.heart().insertAlert(row)
+                    if (inserted != -1L) dao.insert(waiting)
+                    inserted
+                }
+                if (result != -1L) {
+                    retrySettings(alert.id)
+                    if (dao.pending() == null && app.alertable()) runCatching {
+                        app.notifyHelp(waiting, "Emergency settings unavailable", "No SMS sent. Check contacts and call directly if needed.")
+                    }
+                }
+                return@withLock result
             }
             if (p == null || !p.ready || signal.kind !in p.triggers || !authorized()) {
                 return@withLock db.heart().insertAlert(row)
@@ -321,7 +385,7 @@ class EmergencyCenter(
         }
         val current = dao.pending()
         if (current != null && current.eligible(p, app.boot())) {
-            val merged = current.copy(signals = Json.encodeToString((current.items() + signal).distinctBy { it.kind }))
+            val merged = current.copy(signals = Json.encodeToString((current.items().filterNot { it.kind == signal.kind } + signal)))
             db.withTransaction {
                 dao.update(merged)
                 dao.discard(item.id)
@@ -415,7 +479,7 @@ class EmergencyCenter(
     }
 
     suspend fun text(e: Episode, p: Protection, contact: Contact, point: Point?): String {
-        val profile = profiles.profile.first()
+        val profile = if (e.isTest()) null else profiles.profile.first()
         return message(
             contact,
             p.defaults,
@@ -435,34 +499,55 @@ class EmergencyCenter(
         id: String = UUID.randomUUID().toString(),
         from: String = "Phone",
     ): String =
-        lock.withLock {
-            if (!p.ready || config().revision != p.revision || !settings.termsAccepted.first())
-                return@withLock "Review contacts on phone"
-            if (signal != Trigger.TEST && !settings.onboarded.first())
-                return@withLock "Finish setup on phone"
-            val people = p.active.filter { it.id in recipients }
-            if (people.isEmpty()) return@withLock "No active contacts"
-            val direct = app.direct(p)
-            val e =
-                episode(
-                    id,
-                    System.currentTimeMillis(),
-                    Signal(signal),
-                    p,
-                    if (direct) "Submitting" else "Manual only",
-                    from,
-                )
-            if (dao.insert(e) == -1L) return@withLock "Already requested"
-            if (!direct) {
-                if (dao.pending() == null && app.alertable())
-                    app.notifyHelp(e, "Confirm on phone", "Open to send individual messages")
-                return@withLock "Confirm on phone"
+        withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+            lock.withLock {
+                if (!p.ready || config().revision != p.revision || !settings.termsAccepted.first())
+                    return@withLock "Review contacts on phone"
+                if (signal != Trigger.TEST && !settings.onboarded.first())
+                    return@withLock "Finish setup on phone"
+                val people = p.active.filter { it.id in recipients }
+                if (people.isEmpty()) return@withLock "No active contacts"
+                val direct = app.direct(p)
+                if (signal == Trigger.SOS) {
+                    val other = dao.recent(System.currentTimeMillis() - 10000L).firstOrNull {
+                        it.id != id && it.items().any { s -> s.kind == Trigger.SOS } &&
+                            it.phase in deliveryPhases && it.revision == p.revision
+                    }
+                    if (other != null) return@withLock "Already requested"
+                }
+                val e =
+                    episode(
+                        id,
+                        System.currentTimeMillis(),
+                        Signal(signal),
+                        p,
+                        if (direct) "Submitting" else "Manual only",
+                        from,
+                    )
+                val pending = if (direct && signal == Trigger.SOS) dao.pending() else null
+                val inserted = db.withTransaction {
+                    if (dao.insert(e) == -1L) return@withTransaction false
+                    pending?.let { dao.update(it.copy(phase = "Replaced by SOS")) }
+                    true
+                }
+                if (!inserted) return@withLock "Already requested"
+                if (direct && signal == Trigger.SOS) {
+                    finishPractice()
+                    pending?.let { stop(it, "Replaced by SOS") }
+                }
+                if (!direct) {
+                    HLog.i("Heartline/Emergency", "Requires confirmation in Messages")
+                    if (dao.pending() == null && app.alertable())
+                        app.notifyHelp(e, "Confirm on phone", "Open to send individual messages")
+                    return@withLock "Confirm on phone"
+                }
+                val canLocate = from == "Phone" || (p.backgroundLocation &&
+                    (Build.VERSION.SDK_INT < 29 || app.allowed(Manifest.permission.ACCESS_BACKGROUND_LOCATION)))
+                val location = if (signal == Trigger.SOS && canLocate && people.any { (it.fields ?: p.defaults).needsLocation }) {
+                    point ?: app.position()
+                } else null
+                deliver(e, p, people, location)
             }
-            if (signal == Trigger.SOS) {
-                finishPractice()
-                dao.pending()?.let { stop(it, "Replaced by SOS") }
-            }
-            deliver(e, p, people, point)
         }
 
     @SuppressLint("MissingPermission")
@@ -478,9 +563,15 @@ class EmergencyCenter(
         for (person in people) {
             var handingOff = false
             runCatching {
-                if (!app.direct(p)) return@runCatching
+                if (!app.direct(p)) {
+                    HLog.w("Heartline/Emergency", "SMS unavailable: permission or default SIM changed")
+                    return@runCatching
+                }
                 val sms = app.sms(p.sim)
-                val parts = sms.divideMessage(text(e, p, person, point))
+                val body = text(e, p, person, point)
+                val parts = smsParts(body)
+                check(parts.size in 1..255)
+                HLog.i("Heartline/Emergency", "Prepared SMS parts=${parts.size}")
                 val rows = parts.indices.map { Receipt(e.id, person.id, it, "Unknown") }
                 if (rows.isEmpty()) return@runCatching
                 db.withTransaction {
@@ -522,7 +613,9 @@ class EmergencyCenter(
         if (index < 0) return@withLock
         val updated = db.withTransaction {
             val event = dao.event(id) ?: return@withTransaction null
-            if (dao.result(id, person, index, state) == 0) return@withTransaction null
+            val changed = if (state == "Undeliverable") dao.undeliverable(id, person, index)
+                else dao.result(id, person, index, state)
+            if (changed == 0) return@withTransaction null
             val next = event.copy(phase = deliveryState(dao.parts(id)))
             dao.update(next)
             next
@@ -541,7 +634,7 @@ class EmergencyCenter(
         } catch (error: Exception) {
             com.heartline.datalayer.diag.HLog.w("Heartline/Emergency", "Watch request failed: ${error.javaClass.simpleName}")
             val id = command.split('|').getOrNull(1) ?: return
-            if (id.isNotBlank()) watch("end|$id|Unavailable")
+            if (id.isNotBlank()) watch("end|$id|Unavailable|0")
         }
     }
 
@@ -549,7 +642,8 @@ class EmergencyCenter(
         val args = command.split('|')
         val id = args.getOrNull(1) ?: return
         if (id.startsWith("practice-")) {
-            finishPractice(id)
+            if (practice.value?.id == id && args.first() == "cancel") finishPractice(id)
+            else if (practice.value?.id != id) watch("end|$id|Practice complete")
             return
         }
         when (args.first()) {
@@ -557,7 +651,10 @@ class EmergencyCenter(
                 if (it.phase == "Countdown") announce(it) else publish(it)
             } ?: watch("end|$id|Unavailable|0")
             "cancel" -> cancel(id)
-            "now" -> expire(id, true)
+            "now" -> {
+                expire(id, true)
+                dao.event(id)?.let(::publish) ?: watch("end|$id|Unavailable|0")
+            }
             "sos" -> {
                 if (runCatching { UUID.fromString(id) }.isFailure) return
                 if (
@@ -566,18 +663,7 @@ class EmergencyCenter(
                 )
                     return
                 val p = config()
-                val point =
-                    if (
-                        p.ready &&
-                            p.backgroundLocation &&
-                            p.active.any { (it.fields ?: p.defaults).needsLocation } &&
-                            (Build.VERSION.SDK_INT < 29 ||
-                                app.allowed(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
-                    )
-                        app.position()
-                    else null
-                val status =
-                    manual(p, Trigger.SOS, p.active.map { it.id }.toSet(), point, id, "Watch")
+                val status = manual(p, Trigger.SOS, p.active.map { it.id }.toSet(), null, id, "Watch")
                 dao.event(id)?.let(::publish) ?: watch("end|$id|$status")
             }
         }

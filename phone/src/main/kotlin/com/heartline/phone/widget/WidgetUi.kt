@@ -203,8 +203,10 @@ fun Chart(layers: List<ChartLayer>, metric: Metric, colors: WidgetColors, modifi
 fun ResultDots(results: List<Severity>, colors: WidgetColors, size: Dp = 8.dp) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         results.forEachIndexed { i, s ->
-            if (i > 0) Spacer(GlanceModifier.width(4.dp))
-            Dot(colors, s, if (i == results.lastIndex) size + 3.dp else size)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (i > 0) Spacer(GlanceModifier.width(4.dp))
+                Dot(colors, s, if (i == results.lastIndex) size + 3.dp else size)
+            }
         }
     }
 }

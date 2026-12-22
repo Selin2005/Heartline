@@ -7,6 +7,7 @@ Settings, updates, what's new, diagnostics, sharing, help and about.
 | | System light | System dark |
 |---|:-:|:-:|
 | **Settings** | <img src="settings_light.png" width="240" alt=""> | <img src="settings_dark.png" width="240" alt=""> |
+| **Watch connection diagnostics when Google services are unavailable** | <img src="watch_services_unavailable_light.png" width="240" alt=""> | <img src="watch_services_unavailable_dark.png" width="240" alt=""> |
 | **Settings on a tall 20:9 phone** | <img src="tall_settings.png" width="240" alt=""> | — |
 | **Edit saved health answers** | <img src="edit_answers_light.png" width="240" alt=""> | <img src="edit_answers_dark.png" width="240" alt=""> |
 | **Right-to-left layout with larger text** | <img src="monitoring_rtl_light.png" width="240" alt=""> | <img src="monitoring_rtl_dark.png" width="240" alt=""> |

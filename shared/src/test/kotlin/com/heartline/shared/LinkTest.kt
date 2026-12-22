@@ -35,6 +35,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LinkTest {
+    @Test
+    fun unavailableServiceIsNotAnUnpairedWatch() = runTest {
+        var time = 0L
+        val gate = com.heartline.shared.sync.ServiceRetry { time }
+        for (seconds in listOf(5, 15, 30, 60, 300, 300)) {
+            gate.failed("SERVICE_INVALID")
+            assertEquals(seconds * 1000L, gate.remaining())
+            assertEquals(PeerProbe.LIMITED, gate.problem(true))
+            assertEquals(PeerProbe.SERVICES_UNAVAILABLE, gate.problem(false))
+            time += 1000L
+            gate.failed("SERVICE_INVALID")
+            assertEquals(seconds * 1000L - 1000, gate.remaining())
+            time += gate.remaining()
+        }
+        gate.recovered()
+        assertEquals(0L, gate.remaining())
+        gate.failed("SERVICE_VERSION_UPDATE_REQUIRED")
+        assertEquals(PeerProbe.UPDATE_REQUIRED, gate.problem(false))
+        for (probe in listOf(PeerProbe.LIMITED, PeerProbe.SERVICES_UNAVAILABLE, PeerProbe.UPDATE_REQUIRED)) {
+            val rig = Rig(this, complete, probe)
+            assertEquals(probe.name, rig.checker.check().stage.name)
+            assertTrue(rig.hellos.isEmpty())
+        }
+    }
+
     private object NoOutbox : Outbox {
         override suspend fun pending() = emptyList<OutboxItem>()
 

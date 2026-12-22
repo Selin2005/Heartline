@@ -167,11 +167,22 @@ fun message(
 internal fun validDeadline(boot: Int, currentBoot: Int, remaining: Long, early: Boolean): Boolean =
     boot >= 0 && boot == currentBoot && remaining in -30000L..(if (early) 60000L else 0L)
 
+internal fun carrierFailure(code: Int): String = when (code) {
+    android.telephony.SmsManager.RESULT_ERROR_RADIO_OFF -> "Failed · Mobile radio off"
+    android.telephony.SmsManager.RESULT_ERROR_NO_SERVICE -> "Failed · No mobile service"
+    android.telephony.SmsManager.RESULT_ERROR_LIMIT_EXCEEDED -> "Failed · SMS limit reached"
+    android.telephony.SmsManager.RESULT_ERROR_SHORT_CODE_NOT_ALLOWED,
+    android.telephony.SmsManager.RESULT_ERROR_SHORT_CODE_NEVER_ALLOWED -> "Failed · Number blocked"
+    else -> "Failed · SMS error $code"
+}
+
+internal fun Receipt.failed() = status == "Failed" || status.startsWith("Failed · ")
+
 /** A contact's delivery status is only as good as the least certain SMS segment. */
 internal fun combinedStatus(parts: List<Receipt>): String =
     when {
         parts.isEmpty() -> "Unknown"
-        parts.any { it.status == "Failed" } -> "Failed"
+        parts.any { it.failed() } -> "Failed"
         parts.any { it.status == "Unknown" } -> "Unknown"
         parts.all { it.status == "Delivered" } -> "Delivered"
         parts.any { it.status == "Submitted" } -> "Submitted"
@@ -180,8 +191,8 @@ internal fun combinedStatus(parts: List<Receipt>): String =
 
 internal fun deliveryState(parts: List<Receipt>): String = when {
     parts.isEmpty() -> "Unknown"
-    parts.all { it.status == "Failed" } -> "Failed"
-    parts.any { it.status == "Failed" } -> "Partial"
+    parts.all { it.failed() } -> "Failed"
+    parts.any { it.failed() } -> "Partial"
     else -> combinedStatus(parts)
 }
 

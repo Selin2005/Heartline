@@ -190,6 +190,8 @@ fun SettingsScreen(
     onDeleteAll: () -> Unit = {},
     onProfile: () -> Unit = {},
     onWatch: () -> Unit = {},
+    onTestLink: () -> Unit = {},
+    watchVersion: String? = null,
     onExport: () -> Unit = {},
     onAbout: () -> Unit = {},
     onUpdates: () -> Unit = {},
@@ -250,11 +252,22 @@ fun SettingsScreen(
                 }
             }
             SettingsPage.DEVICES -> {
-                item { WatchLinkCard(watchLink, onWatch, onOpenWatch, Modifier.gutter()) }
                 item {
-                    SettingsHint(
-                        stringResource(if (watchConnected == true) R.string.pref_connection_active else R.string.pref_connection_pending),
-                    )
+                    com.heartline.phone.ui.onboarding.Illustration(com.heartline.phone.ui.onboarding.Scene.DEVICES, 108)
+                    WatchLinkCard(watchLink, onWatch, onOpenWatch, Modifier.gutter())
+                }
+                item {
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {
+                        CardRow("Run diagnostics", subtitle = "Phone · $versionName\nWatch · ${watchVersion ?: "Unknown"}\n${watchLink?.details.orEmpty()}",
+                            subtitleMaxLines = Int.MAX_VALUE, onClick = onTestLink)
+                        if (watchConnected != true) {
+                            CardRow("Check Google services", subtitle = "Check that Google Play services and Play Store are installed and enabled.", subtitleMaxLines = Int.MAX_VALUE, onClick = {
+                                runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)) }
+                            })
+                        }
+                        CardRow("Export logs", showDivider = false, onClick = onDiagnostics)
+                    }
                 }
                 item {
                     RoundedCard(Modifier.gutter(), contentPadding = 0.dp) {

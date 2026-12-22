@@ -10,6 +10,44 @@ import org.junit.Test
 
 class EmergencyTest {
     @Test
+    fun carrierErrorDetailStillCountsAsFailure() {
+        val noService = carrierFailure(android.telephony.SmsManager.RESULT_ERROR_NO_SERVICE)
+        val receipt = Receipt("alert", "first", 0, noService)
+        assertTrue(noService.contains("service"))
+        assertEquals("Failed", deliveryState(listOf(receipt)))
+        assertEquals("Partial", deliveryState(listOf(receipt, receipt.copy(person = "second", status = "Sent"))))
+    }
+
+    @Test
+    fun pickerRemovesDirectionMarksAndNormalizesPersianDigits() {
+        assertEquals("+98 912", normalizeDigits("\u200f+۹۸\u00a0۹۱۲\u200e"))
+    }
+
+    @Test
+    fun smsSegmentationDoesNotNeedTelephonyOrSimAccess() {
+        assertEquals(1, smsParts("A".repeat(160)).size)
+        assertEquals(2, smsParts("A".repeat(161)).size)
+        assertEquals(2, smsParts("^".repeat(81)).size)
+        assertEquals(1, smsParts("ش".repeat(70)).size)
+        assertEquals(2, smsParts("ش".repeat(71)).size)
+        val mixed = "ا".repeat(66) + "📍" + "کمک Heartline ".repeat(20)
+        val parts = smsParts(mixed)
+        assertEquals(mixed, parts.joinToString(""))
+        assertTrue(parts.all { it.length <= 67 && !it.last().isHighSurrogate() && !it.first().isLowSurrogate() })
+    }
+
+    @Test
+    fun manualTestIsPrivateAndDoesNotEnableSafeBroadcast() {
+        val test = Episode("event", 1, """[{"kind":"TEST"}]""", "Manual only", "a", 60, 7, "Phone")
+        assertTrue(test.canPrepare())
+        assertFalse(test.copy(signals = """[{"kind":"SAFE"}]""").canPrepare())
+        val text = message(Contact(), Fields(name = true, note = "secret"), test.items(), 1, "person", 22, null)
+        assertFalse(text.contains("secret"))
+        assertFalse(text.contains("person"))
+        assertTrue(text.contains("TEST ONLY"))
+    }
+
+    @Test
     fun confirmedAlertsHaveAnIndependentCooldownAndRequireTheOriginalSettings() {
         val p = Protection(enabled = true, contacts = listOf(Contact()), triggers = setOf(Trigger.HIGH))
         val e = Episode("event", 1, """[{"kind":"HIGH"}]""", "Submitted", p.revision, 60, 7, "Health alert")

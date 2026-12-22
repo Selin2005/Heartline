@@ -52,6 +52,23 @@ class EmergencyDispatchTest {
             val repo = HeartRepository(db.heart(), persist = phone::store)
             fun alert(id: String) = HealthAlert(id, AlertKind.HIGH_HEART_RATE, System.currentTimeMillis(), 141, threshold = 120)
             assertEquals("Automatic alerts ready", phone.readiness(config))
+            val test = config.copy(direct = false)
+            val manual = EmergencyCenter(
+                app, db, ProfileRepository(app) { error("No profile changes") }, settings,
+                InMemoryTransport.pair().first, scope,
+            ) { test }
+            assertEquals("Confirm on phone", manual.manual(test, Trigger.TEST, setOf(person.id), null, "draft"))
+            assertTrue(requireNotNull(dao.event("draft")).canPrepare())
+            assertTrue(dao.parts("draft").isEmpty())
+            dao.save(Directory(payload = byteArrayOf(1, 2, 3)))
+            val unavailable = EmergencyCenter(
+                app, db, ProfileRepository(app) { error("No profile changes") }, settings,
+                InMemoryTransport.pair().first, scope,
+            ) { throw java.security.ProviderException() }
+            HeartRepository(db.heart(), persist = unavailable::store).saveAlert(alert("locked"))
+            assertEquals("Waiting for settings", dao.event("locked")?.phase)
+            dao.reset()
+            assertTrue(dao.parts("locked").isEmpty())
             repo.saveAlert(alert("first"))
             val pending = requireNotNull(dao.pending())
             phone.cancel(pending.id)

@@ -53,6 +53,7 @@ class PhoneLogExporter(
     private val settings: SettingsRepository,
     private val updates: UpdateRepository,
     private val remote: RemoteLogs,
+    private val linkReport: suspend () -> String = { "Unavailable" },
     private val archive: WatchLogArchive? = null,
     private val records: RecordRepository? = null,
     /** The raw blood-pressure sessions the phone keeps for the algorithm (BpRepository). */
@@ -196,6 +197,7 @@ class PhoneLogExporter(
             "Time zone" to ZoneId.systemDefault().id,
             "Updates" to "auto=${u.autoCheck} track=${u.track} updater=${BuildConfig.UPDATER}",
             "Watch app" to (u.watchVersion ?: "never connected"),
+            "Connection" to runCatching { linkReport().replace("\n", " | ") }.getOrDefault("Unavailable"),
             "Notifications" to if (notifications) "allowed" else "denied",
             "Monitoring" to "irregularRhythm=${s.irregularRhythmEnabled} hrAlerts=${s.heartRateAlertsEnabled} (${s.lowBpm}-${s.highBpm}) " +
                 "backgroundHr=${s.backgroundHeartRate} interval=${s.irnIntervalMinutes}min master=${s.heartMonitoring} " +

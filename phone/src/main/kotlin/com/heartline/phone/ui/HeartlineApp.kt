@@ -442,6 +442,7 @@ fun HeartlineApp(
                     val scope = rememberCoroutineScope()
                     val quickTileMetric by remember { QuickTilePrefs.metric(context) }.collectAsStateWithLifecycle(Metric.SPO2)
                     val connected = link?.probe == com.heartline.shared.sync.PeerProbe.REACHABLE
+                    val linkUpdates by koinInject<com.heartline.phone.update.UpdateRepository>().prefs.collectAsStateWithLifecycle(null)
                     val synced = confirmed == monitor.updatedAtMs
                     val needsPermission = connected && monitor.passiveHeartRate &&
                         features?.contains(com.heartline.shared.sync.Features.MONITOR_PERMISSION_REQUIRED) == true
@@ -487,6 +488,8 @@ fun HeartlineApp(
                         onDeleteAll = { vm.deleteAll() },
                         onProfile = { navController.navigate(Routes.PROFILE) },
                         onWatch = linkVm::refresh,
+                        onTestLink = linkVm::diagnose,
+                        watchVersion = linkUpdates?.watchVersion,
                         onExport = {
                             share(
                                 ShareRequest(

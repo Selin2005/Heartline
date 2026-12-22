@@ -193,7 +193,7 @@ class ReportEditor internal constructor(internal val source: ExportSnapshot, sel
     internal var symptoms by mutableStateOf(true)
     internal var charts by mutableStateOf(true)
     internal var comparison by mutableStateOf(false)
-    internal var postural by mutableStateOf(true)
+    internal var postural by mutableStateOf(selected == null || selected == Metric.HEART_RATE)
     // Retain a separate draft across rotation while the editor is open.
     internal var draft: ReportEditor? by mutableStateOf(null)
     internal fun applyFrom(other: ReportEditor) {
@@ -208,7 +208,8 @@ class ReportEditor internal constructor(internal val source: ExportSnapshot, sel
     internal fun beginEditing() {
         draft = ReportEditor(source, null).also { it.applyFrom(this) }
     }
-    internal val count get() = source.rows.size - excluded.size
+    internal val count get() = source.rows.size - excluded.size +
+        if (postural && !source.rises?.events.isNullOrEmpty() && source.rows.none { it.metric == Metric.HEART_RATE }) 1 else 0
     // Estimate before reading any ECG wave files. Line wrapping and continuation pages can change the total.
     internal fun estimatedPages(): Int {
         val chosen = source.rows.filterNot { it.key in excluded }

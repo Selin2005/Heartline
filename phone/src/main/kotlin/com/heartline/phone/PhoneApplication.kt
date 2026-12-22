@@ -5,6 +5,7 @@ package com.heartline.phone
 
 import com.heartline.datalayer.diag.HLog
 import android.app.Application
+import kotlinx.coroutines.Dispatchers
 import com.heartline.phone.data.BpRepository
 import com.heartline.phone.link.PhoneStatusPublisher
 import com.heartline.phone.notify.Reminders
@@ -71,6 +72,34 @@ class PhoneApplication : Application() {
         }
         scope.launch { get<com.heartline.phone.notify.AlertDispatcher>().resumePending() }
         get<PhoneStatusPublisher>().start(scope)
+        scope.launch(Dispatchers.IO) {
+            val link = get<com.heartline.datalayer.DataLayerTransport>()
+            if (link.needsRetry) link.recovering.trySend(Unit)
+            for (signal in link.recovering) {
+                var delayMs = 5000L
+                while (true) {
+                    kotlinx.coroutines.delay(maxOf(link.waitMs, delayMs))
+                    try {
+                        if (link.probe() == com.heartline.shared.sync.PeerProbe.REACHABLE) {
+                            link.retryAcks()
+                            val sync = get<com.heartline.shared.sync.PhoneSyncEngine>()
+                            sync.sendStatus(get<PhoneStatusPublisher>().current())
+                            sync.sendSettings(get<SettingsRepository>().current())
+                            get<ProfileRepository>().resend()
+                            get<BpRepository>().resendCalibration(orNull = true)
+                            link.recovering.tryReceive()
+                            if (!link.needsRetry) break
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        HLog.w("Heartline/Link", "Recovery failed: ${error.javaClass.simpleName}")
+                    }
+                    if (!link.needsRetry) break
+                    delayMs = if (link.waitMs > 0) link.waitMs else (delayMs * 2).coerceAtMost(300000L)
+                }
+            }
+        }
         get<WidgetUpdater>().start(scope)
         scope.launch { Reminders.sync(this@PhoneApplication, get<SettingsRepository>().current()) }
         UpdateWorker.schedule(this, enabled = BuildConfig.UPDATER)

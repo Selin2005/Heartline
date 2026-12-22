@@ -142,6 +142,7 @@ PHONE = [
     ]),
     ("settings", "Settings, updates and sharing", "Settings, updates, what's new, diagnostics, sharing, help and about.", [
         ("settings", "Settings"),
+        ("watch_services_unavailable", "Watch connection diagnostics when Google services are unavailable"),
         ("tall_settings", "Settings on a tall 20:9 phone"),
         ("edit_answers", "Edit saved health answers"),
         ("monitoring_rtl", "Right-to-left layout with larger text"),

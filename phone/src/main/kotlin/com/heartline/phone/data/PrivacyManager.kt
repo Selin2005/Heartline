@@ -64,8 +64,8 @@ class PrivacyManager(
             notifications.cancel(7004)
         }
         clearExports()
-        records.delete(id)
         queue.remember(request)
+        records.delete(id)
         queue.retry()
     }
 
@@ -99,6 +99,7 @@ class PrivacyManager(
         org.koin.mp.KoinPlatform.getKoin().get<com.heartline.phone.emergency.EmergencyCenter>().erase(kind == EraseScope.RESET)
         val alerts = heart.alerts.first()
         clearExports()
+        org.koin.mp.KoinPlatform.getKoin().get<com.heartline.datalayer.DataLayerTransport>().clearAcks()
         records.deleteAll()
         bp.deleteAll()
         heart.deleteAll()

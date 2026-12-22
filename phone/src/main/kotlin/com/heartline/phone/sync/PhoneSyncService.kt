@@ -34,7 +34,7 @@ class PhoneSyncService : WearableListenerService() {
         val envelope = Envelope(event.path, event.data)
         scope.launch {
             transport.deliver(envelope)
-            engine.handle(envelope)
+            if (envelope.path != "/hl/v1/link/pong") engine.handle(envelope)
         }
     }
 

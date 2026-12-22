@@ -15,7 +15,6 @@ import android.os.Bundle
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Settings
 import android.telephony.PhoneNumberUtils
-import android.telephony.SmsMessage
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -157,8 +156,8 @@ private fun FieldsEditor(f: Fields, persian: Boolean, change: (Fields) -> Unit) 
                 Point("0.0,0.0", System.currentTimeMillis(), 50),
             )
         Text(sample)
-        val parts = remember(sample) { runCatching { SmsMessage.calculateLength(sample, false).firstOrNull() }.getOrNull() }
-        Text(if (parts == null) "Carrier charges may apply" else "About $parts SMS parts · Carrier charges may apply")
+        val parts = remember(sample) { smsParts(sample).size }
+        Text("About $parts SMS parts · Carrier charges may apply")
     }
 }
 
@@ -168,7 +167,8 @@ private val contactSaver = Saver<Contact, String>(
 )
 
 internal fun normalizeDigits(value: String) =
-    value.map { it.digitToIntOrNull()?.digitToChar() ?: it }.joinToString("")
+    value.filterNot { it in "\u200e\u200f\u202a\u202b\u202c\u2066\u2067\u2068\u2069" }
+        .map { it.digitToIntOrNull()?.digitToChar() ?: if (it.isWhitespace()) ' ' else it }.joinToString("")
 
 @Composable
 private fun EditContact(person: Contact, p: Protection, done: (Protection) -> Unit) {
@@ -176,11 +176,12 @@ private fun EditContact(person: Contact, p: Protection, done: (Protection) -> Un
     var a by rememberSaveable(person.id, stateSaver = contactSaver) { mutableStateOf(person) }
     var pickerError by remember { mutableStateOf(false) }
     var region by rememberSaveable { mutableStateOf(java.util.Locale.getDefault().country) }
-    var consent by remember { mutableStateOf(false) }
+    var consent by rememberSaveable(person.id) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val pick =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result
             ->
+            if (result.resultCode != android.app.Activity.RESULT_OK) return@rememberLauncherForActivityResult
             result.data?.data?.let { uri ->
                 pickerError = true
                 runCatching {
@@ -188,29 +189,32 @@ private fun EditContact(person: Contact, p: Protection, done: (Protection) -> Un
                         .query(uri, arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER), null, null, null)
                         ?.use {
                             if (it.moveToFirst()) {
-                                consent = false
-                                pickerError = false
-                                a =
-                                    a.copy(
-                                        name = it.getString(0).orEmpty(),
-                                        number = normalizeDigits(it.getString(1).orEmpty()),
-                                    )
+                                val picked = normalizeDigits(it.getString(1).orEmpty())
+                                if (picked.isNotBlank()) {
+                                    consent = false
+                                    a = a.copy(name = it.getString(0).orEmpty(), number = picked)
+                                    pickerError = false
+                                }
                             }
                         }
+                }.onFailure {
+                    com.heartline.datalayer.diag.HLog.w("Heartline/Emergency", "Contact picker failed: ${it.javaClass.simpleName}")
                 }
             }
         }
-    val digits = normalizeDigits(a.number.trim())
+    val digits = normalizeDigits(a.number).trim().removePrefix("tel:").let { if (it.startsWith("00")) "+" + it.drop(2) else it }
     val number = if (digits.startsWith("+")) PhoneNumberUtils.normalizeNumber(digits)
         else runCatching { PhoneNumberUtils.formatNumberToE164(digits, region) }.getOrNull().orEmpty()
     val rawValid = digits.matches(Regex("[+]?[0-9 ()-]+"))
+    val duplicate = p.contacts.any { it.id != a.id && it.number == number }
     val valid =
         rawValid &&
             number.matches(Regex("[+][1-9][0-9]{7,14}")) &&
+            (!number.startsWith("+98") || number.matches(Regex("[+]989[0-9]{9}"))) &&
             !number.startsWith("+1900") &&
             !number.startsWith("+449") &&
             !number.startsWith("+979") &&
-            p.contacts.none { it.id != a.id && it.number == number }
+            !duplicate
     Panel {
         TonalPillButton(
             "Choose from contacts",
@@ -234,7 +238,7 @@ private fun EditContact(person: Contact, p: Protection, done: (Protection) -> Un
             if (valid) Text("SMS destination · $number")
         }
         if (!valid && a.number.isNotBlank())
-            Text("Use a unique personal mobile number starting with + and the country code.")
+            Text(if (duplicate) "This number is already listed." else "Check the country code and number. For Iran, use +98 followed by the number without the leading zero.")
         Entry("Relationship (optional)", a.relation) { a = a.copy(relation = it) }
         Option("Active", a.active) { a = a.copy(active = it) }
         Option("پیام فارسی", a.persian) { a = a.copy(persian = it) }
@@ -244,6 +248,11 @@ private fun EditContact(person: Contact, p: Protection, done: (Protection) -> Un
     }
     a.fields?.let { FieldsEditor(it, a.persian) { x -> a = a.copy(fields = x) } }
     Option("This person agreed to receive my alerts", consent) { consent = it }
+    when {
+        a.name.isBlank() -> Text("Enter a name to save this contact.")
+        a.number.isBlank() -> Text("Enter a mobile number or choose a contact.")
+        valid && !consent -> Text("Confirm their agreement before saving.")
+    }
     val others = p.contacts.filterNot { it.id == person.id }
     PillButton(
         "Save contact",
@@ -280,7 +289,8 @@ internal fun ActivityLog(
                 .groupBy { it.person }
                 .forEach { (id, parts) ->
                     val person = p.contacts.find { it.id == id }?.name ?: "Removed contact"
-                    Text("$person · ${combinedStatus(parts)}")
+                    val summary = parts.firstOrNull { it.failed() }?.status ?: combinedStatus(parts)
+                    Text("$person · $summary", color = if (parts.any { it.failed() }) HeartlineTheme.colors.statusWarn else HeartlineTheme.colors.onBackground)
                 }
             if (
                 e.phase == "Manual only" &&
@@ -363,12 +373,15 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, eventId: 
     val shortcut by center.shortcut.collectAsState(false)
     var readiness by remember { mutableStateOf("Checking availability…") }
     var busy by remember { mutableStateOf(false) }
+    var smsRequested by rememberSaveable { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     val events by remember { center.dao.history() }.collectAsState(emptyList())
     val receipts by remember { center.dao.receipts() }.collectAsState(emptyList())
     val pending = events.find { it.phase == "Countdown" }
     val permission =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            com.heartline.datalayer.diag.HLog.i("Heartline/Emergency", "Permission result granted=$granted")
+            status = if (granted) "" else "Access not granted. Review app permissions in Android settings."
             revision++
         }
     LifecycleResumeEffect(Unit) {
@@ -412,7 +425,8 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, eventId: 
                         "Message contents" -> ""
                         else -> page
                     }
-                    status = ""
+                    status = if (page == "Emergency contacts" && !it.enabled && it.active.isNotEmpty())
+                        "Contacts updated. Enable requests for help on the Emergency screen." else ""
                 }
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
@@ -499,7 +513,7 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, eventId: 
                     val needsLocation = p.active.any { (it.fields ?: p.defaults).needsLocation }
                     val last =
                         events.firstOrNull {
-                            it.phase in deliveryPhases &&
+                            it.phase in deliveryPhases && !it.isTest() &&
                                 it.canPrepare()
                         }
                     manual?.let { e ->
@@ -507,14 +521,14 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, eventId: 
                             Text("This request changed. Review recent activity.")
                             return@Column
                         }
-                        Heading("Send separately · Confirm in Messages")
+                        Heading(if (e.isTest()) "Test only · Confirm in Messages" else "Send separately · Confirm in Messages")
                         p.active.forEach { a ->
                             TonalPillButton(
                                 "Compose for ${a.name}",
                                 {
                                     scope.launch {
                                         val point =
-                                            if ((a.fields ?: p.defaults).needsLocation)
+                                            if (!e.isTest() && (a.fields ?: p.defaults).needsLocation)
                                                 ctx.position()
                                             else null
                                         val body = try {
@@ -662,6 +676,20 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, eventId: 
                                 Text("Notifications · " + if (ctx.alertable()) "Allowed" else "Action required")
                                 if (BuildConfig.DIRECT_SMS) Text("Countdown · " + if (ctx.exact() && ctx.boot() >= 0) "Available" else "Action required")
                                 Text("SMS · " + if (direct) "Direct" else "Confirm each message")
+                                if (BuildConfig.DIRECT_SMS) {
+                                    Text("SMS permission · " + if (ctx.allowed(Manifest.permission.SEND_SMS)) "Allowed" else "Not granted")
+                                    Text("SIM · " + when {
+                                        defaultSim() < 0 -> "Select a default SMS SIM"
+                                        p.direct && p.sim != defaultSim() -> "Changed · Confirm again"
+                                        p.direct -> "Confirmed"
+                                        else -> "Not confirmed for direct SMS"
+                                    })
+                                }
+                                Text("Location · " + when {
+                                    !needsLocation -> "Not requested"
+                                    ctx.allowed(Manifest.permission.ACCESS_COARSE_LOCATION) -> "Allowed while in use"
+                                    else -> "Unavailable"
+                                })
                                 fun settings(action: String) {
                                     runCatching {
                                             ctx.startActivity(
@@ -701,7 +729,15 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, eventId: 
                                     if (!ctx.allowed(Manifest.permission.SEND_SMS)) {
                                         TonalPillButton(
                                             "Allow SMS",
-                                            { permission.launch(Manifest.permission.SEND_SMS) },
+                                            {
+                                                val host = ctx as? android.app.Activity
+                                                if (smsRequested && host != null && !host.shouldShowRequestPermissionRationale(Manifest.permission.SEND_SMS)) {
+                                                    settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                                } else {
+                                                    smsRequested = true
+                                                    permission.launch(Manifest.permission.SEND_SMS)
+                                                }
+                                            },
                                         )
                                     } else if (defaultSim() < 0) {
                                         Text("Choose a default SIM in Android settings.")
@@ -798,7 +834,7 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, eventId: 
             if (t == Trigger.SAFE) {
                 val last =
                     events.firstOrNull {
-                        it.phase in deliveryPhases &&
+                        it.phase in deliveryPhases && !it.isTest() &&
                             it.canPrepare()
                     }
                 receipts
@@ -827,16 +863,11 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, eventId: 
                                 if (requestId != null) {
                                     center.expire(requestId, true)
                                 } else {
-                                    val point =
-                                        if (
-                                            t == Trigger.SOS &&
-                                                p.active.any {
-                                                    (it.fields ?: p.defaults).needsLocation
-                                                }
-                                        )
-                                            ctx.position()
-                                        else null
-                                    status = center.manual(p, t, ids, point)
+                                    val ticket = java.util.UUID.randomUUID().toString()
+                                    status = center.manual(p, t, ids, null, ticket)
+                                    if (status == "Confirm on phone") {
+                                        manual = center.dao.event(ticket)
+                                    }
                                 }
                             } catch (_: Exception) {
                                 status =

@@ -373,6 +373,16 @@ class PhoneScreenshotTest(private val theme: String) {
         )
     }
 
+    @Test fun watchServicesUnavailable() = shot("watch_services_unavailable") {
+        SettingsScreen(
+            initialPage = com.heartline.phone.ui.settings.SettingsPage.DEVICES,
+            watchConnected = false,
+            watchVersion = "1.0",
+            versionName = "1.0",
+            watchLink = WatchLinkUi(PeerProbe.SERVICES_UNAVAILABLE, details = "Wearable API · SERVICE_INVALID"),
+        )
+    }
+
     @Test fun settings() = shot("settings") { SettingsScreen(watchConnected = true) }
 
     private val setupBase = com.heartline.shared.hr.MonitorSettings()

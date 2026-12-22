@@ -222,17 +222,23 @@ class HelpReceiver : BroadcastReceiver() {
                         val format = intent.getStringExtra("format") ?: return@launch
                         val report =
                             android.telephony.SmsMessage.createFromPdu(pdu, format) ?: return@launch
-                        if (report.isStatusReportMessage && report.status == 0) {
-                            center.receipt(args[0], args[1], args[2].toInt(), "Delivered")
+                        if (report.isStatusReportMessage) {
+                            com.heartline.datalayer.diag.HLog.i("Heartline/Emergency", "Delivery part=${args[2]} status=${report.status}")
+                            if (report.status == 0) center.receipt(args[0], args[1], args[2].toInt(), "Delivered")
+                            else if (format == "3gpp" && report.status in 64..127) {
+                                center.receipt(args[0], args[1], args[2].toInt(), "Undeliverable")
+                            }
                         }
                     }
-                    "sent" ->
+                    "sent" -> {
+                        com.heartline.datalayer.diag.HLog.i("Heartline/Emergency", "Carrier response part=${args[2]} result=$code")
                         center.receipt(
                             args[0],
                             args[1],
                             args[2].toInt(),
-                            if (code == Activity.RESULT_OK) "Sent" else "Failed",
+                            if (code == Activity.RESULT_OK) "Sent" else carrierFailure(code),
                         )
+                    }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled

@@ -35,6 +35,9 @@ fun WatchLinkCard(link: WatchLinkUi?, onRetry: () -> Unit, onOpenWatch: () -> Un
             stringResource(R.string.link_ok_body),
             colors.statusNormal
         )
+        PeerProbe.SERVICES_UNAVAILABLE -> Triple("Google services unavailable", "Check Google Play Store and Google Play services on your phone.", colors.statusAlert)
+        PeerProbe.UPDATE_REQUIRED -> Triple("Update required", "Update Google Play services, then check again.", colors.statusWarn)
+        PeerProbe.LIMITED -> Triple("Limited connection", "Two-way communication could not be confirmed. Check Google services and the watch app version.", colors.statusWarn)
         PeerProbe.APP_MISSING -> Triple(stringResource(R.string.link_app_missing_title), stringResource(R.string.link_app_missing_body), colors.statusWarn)
         PeerProbe.NO_DEVICE -> Triple(stringResource(R.string.link_no_watch_title), stringResource(R.string.link_no_watch_body), colors.statusAlert)
     }

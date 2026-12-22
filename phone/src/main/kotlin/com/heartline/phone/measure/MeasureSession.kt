@@ -44,6 +44,7 @@ enum class MeasureStep {
 
 /** Why a measurement didn't happen or didn't finish, in words the screen can explain. */
 enum class MeasureIssue {
+    LINK_UNAVAILABLE,
     NO_WATCH,
 
     /** The watch app is too old to measure for the phone: update it, or measure on the watch. */
@@ -186,6 +187,7 @@ class MeasureSessionManager(
     private suspend fun begin(ui: MeasureUi) {
         if (!ui.metric.measuresOnPhone) return fail(ui.sessionId, MeasureIssue.OTHER)
         when (probe()) {
+            PeerProbe.SERVICES_UNAVAILABLE, PeerProbe.LIMITED, PeerProbe.UPDATE_REQUIRED -> return fail(ui.sessionId, MeasureIssue.LINK_UNAVAILABLE)
             PeerProbe.NO_DEVICE, PeerProbe.APP_MISSING -> return fail(ui.sessionId, MeasureIssue.NO_WATCH)
             PeerProbe.REACHABLE -> Unit
         }

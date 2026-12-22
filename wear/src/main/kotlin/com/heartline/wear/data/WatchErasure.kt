@@ -61,6 +61,8 @@ class WatchErasure(
                 heart.clearHistory {
                     settings.clearHistory(if (reset) request.resetSettings() else settings.settings.value)
                 }
+                context.getSharedPreferences("help", Context.MODE_PRIVATE).edit().clear().apply()
+                notifications.cancel(7198)
                 context.getSharedPreferences("watch_alerts", Context.MODE_PRIVATE).edit().clear().apply()
                 notifications.activeNotifications.filter {
                     it.notification.channelId == WatchNotifier.CHANNEL_ALERTS && it.postTime <= request.throughMs

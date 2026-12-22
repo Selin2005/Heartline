@@ -143,6 +143,12 @@ val phoneModule = module {
             records = get(),
             bpSessions = java.io.File(androidContext().filesDir, BP_SESSIONS),
             bpData = { get<BpRepository>().diagnosticsFiles() },
+            linkReport = {
+                val center = get<com.heartline.phone.emergency.EmergencyCenter>()
+                val state = runCatching { center.readiness(center.config()) }.getOrDefault("Unavailable")
+                get<DataLayerTransport>().diagnostics() + " · Emergency: $state · SEND_SMS granted=" +
+                    (androidContext().checkSelfPermission(android.Manifest.permission.SEND_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            },
         )
     }
     single { get<HeartlineDatabase>().bp() }
@@ -178,7 +184,7 @@ val phoneModule = module {
             onHello = { hello ->
                 get<ErasureQueue>().retry()
                 // The watch says hello on start and on every link check: reply with everything it gates on.
-                HLog.i("Heartline/Link", "hello from watch: $hello")
+                HLog.i("Heartline/Link", "Watch hello: protocol=${hello.protocol} app=${hello.appVersion}")
                 get<UpdateRepository>().setWatchVersion(hello.appVersion)
                 get<com.heartline.phone.measure.WatchFeatures>().set(hello.features)
                 val sync = get<PhoneSyncEngine>()

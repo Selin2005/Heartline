@@ -128,7 +128,10 @@ fun ReportsRoute(
         failed = result?.isFailure == true,
         changeDates = { dates = it },
         select = { selected = it },
-        export = snapshot?.takeIf { it.rows.any { row -> selected == null || row.metric == selected } }?.let { snap ->
+        export = snapshot?.takeIf {
+            it.rows.any { row -> selected == null || row.metric == selected } ||
+                ((selected == null || selected == Metric.HEART_RATE) && !it.rises?.events.isNullOrEmpty())
+        }?.let { snap ->
             { share(snap.request(context.applicationContext, records, formatter, painter, selected)) }
         },
         rises = snapshot?.rises,

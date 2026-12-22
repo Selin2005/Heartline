@@ -56,7 +56,7 @@ internal fun List<TimelineEntry>.points() = flatMap { row ->
         is RecordSummary.Stress -> Point(row.at, s.score.toDouble(), hrv = s.rmssdMs)
         is RecordSummary.SkinTemperature -> Point(row.at, s.skinCelsius.toDouble())
         is RecordSummary.BodyComposition -> Point(row.at, s.bodyFatPercent.toDouble().takeUnless { com.heartline.shared.body.BodyCompositionCheck.unreliable(s) })
-        is RecordSummary.Ecg -> Point(row.at, s.averageBpm?.toDouble())
+        is RecordSummary.Ecg -> Point(row.at, s.bpm()?.toDouble())
     })
 }
 
