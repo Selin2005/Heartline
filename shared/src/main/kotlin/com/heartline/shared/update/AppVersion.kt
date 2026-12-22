@@ -64,11 +64,11 @@ data class AppVersion(
             val m = pattern.matchEntire(text.trim()) ?: return null
             val (major, minor, patch, build, pre) = m.destructured
             return AppVersion(
-                major.toInt(),
-                minor.toInt(),
-                patch.ifEmpty { "0" }.toInt(),
+                major.toIntOrNull() ?: return null,
+                minor.toIntOrNull() ?: return null,
+                patch.ifEmpty { "0" }.toIntOrNull() ?: return null,
                 pre.split('.').filter { it.isNotEmpty() },
-                build.toIntOrNull()
+                if (build.isEmpty()) null else build.toIntOrNull() ?: return null
             )
         }
     }

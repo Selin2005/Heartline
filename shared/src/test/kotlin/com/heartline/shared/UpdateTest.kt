@@ -30,6 +30,15 @@ class UpdateTest {
     }
 
     @Test
+    fun outOfRangeNumbersDoNotInvalidateTheReleaseListOrLoseTheBuildNumber() {
+        val large = "2147483648"
+        val tags = listOf("v$large.2.3", "v1.$large.3", "v1.2.$large", "v1.2.3.$large")
+        val feed = (tags + "v1.2.3.4").joinToString(prefix = "[", postfix = "]") { """{"tag_name":"$it"}""" }
+        assertEquals(listOf("v1.2.3.4"), Releases.parse(feed).map { it.tag })
+        assertEquals(Int.MAX_VALUE, v("1.2.3.2147483647").build)
+    }
+
+    @Test
     fun fourPartVersions() {
         assertEquals(AppVersion(0, 0, 2, build = 102), v("v0.0.2.102"))
         assertEquals("0.0.2.102-dev.57", v("0.0.2.102-dev.57").toString())
