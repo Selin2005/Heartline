@@ -109,6 +109,38 @@ class UpdateTest {
     }
 
     @Test
+    fun undatedDevBuildsDoNotOfferTheSameOrAnOlderBuild() {
+        fun undated(tag: String) = Releases.toRelease(release(tag, 1).copy(publishedAt = null))!!
+        val current = "1.2.3.4-dev.10"
+        val older = undated("v1.2.3.4-dev.9")
+        val installed = undated("v$current")
+        assertNull(Releases.update(listOf(older), current, DEV))
+        assertNull(Releases.update(listOf(installed), current, DEV))
+        val newer = undated("v1.2.3.4-dev.11")
+        assertEquals(newer, Releases.update(listOf(older, installed, newer), current, DEV))
+    }
+
+    @Test
+    fun developmentBuildsSortBeforeBetasWhenDatesAreMissing() {
+        val dev = Releases.toRelease(release("v1.2.3-dev.11", 1).copy(publishedAt = null))!!
+        val beta = Releases.toRelease(release("v1.2.3-beta.1", 1).copy(publishedAt = null))!!
+        assertEquals(beta, Releases.update(listOf(dev, beta), "1.2.3-dev.10", DEV))
+        assertNull(Releases.update(listOf(dev), "1.2.3-beta.1", DEV))
+        assertEquals(dev, Releases.update(listOf(dev), "1.2.2", DEV))
+        assertEquals(beta, Releases.newest(listOf(beta, dev), DEV))
+        assertEquals(beta, Releases.update(listOf(beta), "1.2.3-dev.10", BETA))
+    }
+
+    @Test
+    fun localBuildsCompareDevNumbersEvenWhenTheFeedHasDates() {
+        val dev = channels.last()
+        assertNull(Releases.update(listOf(dev), "0.0.2.108-dev.14", DEV))
+        val beta = channels.last { it.isBeta }
+        assertFalse(Releases.watchBehind("0.0.2.108-beta.2", dev, channels))
+        assertTrue(Releases.watchBehind("0.0.2.108-dev.8", beta, channels))
+    }
+
+    @Test
     fun betaTrackGetsBetasAndStables() {
         assertEquals("0.0.2.103-beta.1", next("0.0.2.102-beta.1", BETA))
         assertEquals("0.0.2.103-beta.1", next("0.0.2.102", BETA))

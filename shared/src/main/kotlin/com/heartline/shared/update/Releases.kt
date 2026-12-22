@@ -77,6 +77,11 @@ object Releases {
     /** The version without its -beta/-dev suffix, to compare bases (0.0.2.102-dev.5 → 0.0.2.102). */
     private fun base(v: AppVersion) = v.copy(preRelease = emptyList())
 
+    // Without dates, keep the run number and put dev before beta for the same base only.
+    // AppVersion itself follows SemVer, where the word "dev" sorts after "beta".
+    private val versionOrder = compareBy<AppVersion>(::base).thenByDescending { it.isDev }.thenBy { it }
+    private val publicationOrder = compareBy<Release> { instant(it) ?: Instant.EPOCH }.thenBy(versionOrder) { it.version }
+
     private fun candidates(releases: List<Release>, track: AppVersion.Channel) =
         releases.filter { it.phoneApk != null && receives(track, it.version.channel) }
 
@@ -87,7 +92,7 @@ object Releases {
     fun newest(releases: List<Release>, track: AppVersion.Channel): Release? {
         val offered = candidates(releases, track)
         return if (track == AppVersion.Channel.DEV) {
-            offered.maxWithOrNull(compareBy<Release>({ instant(it) ?: Instant.EPOCH }, { it.version }))
+            offered.maxWithOrNull(publicationOrder)
         } else {
             offered.maxByOrNull { it.version }
         }
@@ -107,21 +112,20 @@ object Releases {
      */
     fun update(releases: List<Release>, current: String, track: AppVersion.Channel): Release? {
         val installed = AppVersion.parse(current) ?: return null
-        val offered = candidates(releases, track)
         val installedAt = releases.firstOrNull { it.version == installed }?.let(::instant)
-        if (track != AppVersion.Channel.DEV) {
-            val left = installedAt.takeIf { !receives(track, installed.channel) }
-            return offered.filter {
-                it.version > installed || (left != null && instant(it)?.isAfter(left) == true)
-            }.maxByOrNull { it.version }
+        val newer = releases.filter { release ->
+            when {
+                installedAt == null -> versionOrder.compare(release.version, installed) > 0
+                track == AppVersion.Channel.DEV ->
+                    release.version != installed &&
+                        base(release.version) >= base(installed) &&
+                        instant(release)?.isAfter(installedAt) == true
+                else ->
+                    release.version > installed ||
+                        (!receives(track, installed.channel) && instant(release)?.isAfter(installedAt) == true)
+            }
         }
-        val newer = if (installedAt != null) {
-            offered.filter { r -> instant(r)?.isAfter(installedAt) == true && base(r.version) >= base(installed) && r.version != installed }
-        } else {
-            val asOrdered = if (installed.isDev) installed.copy(preRelease = listOf("0")) else installed
-            offered.filter { it.version > asOrdered }
-        }
-        return newer.maxWithOrNull(compareBy<Release>({ instant(it) ?: Instant.EPOCH }, { it.version }))
+        return newest(newer, track)
     }
 
     /**
@@ -136,7 +140,11 @@ object Releases {
         if (latest?.watchApk == null || latest.version == watch) return false
         val watchAt = releases.firstOrNull { it.version == watch }?.let(::instant)
         val latestAt = instant(latest)
-        return if (watchAt != null && latestAt != null) latestAt.isAfter(watchAt) else latest.version > watch
+        return if (watchAt != null && latestAt != null) {
+            latestAt.isAfter(watchAt)
+        } else {
+            versionOrder.compare(latest.version, watch) > 0
+        }
     }
 
     /** Parses `sha256sum` output: "<hex>  <file>" (or "<hex> *<file>") per line → file name to lowercase hash. */
