@@ -34,9 +34,17 @@ python3 tools/screenshots/sync.py                 # copy screenshots into docs/s
 python3 tools/ci/license-headers.py --fix         # add license headers to new files
 ```
 
-To try the watch UI without the Samsung sensors, build it with fake sensors:
-`./gradlew -Pheartline.fakeSensors=true :wear:assembleGithubDebug`. Device testing is described in
-[docs/DEVICE_TESTING.md](docs/DEVICE_TESTING.md).
+### Trying the UI without sensor data
+
+```bash
+./gradlew -Pheartline.fakeSensors=true :wear:assembleDebug   # watch: simulated sensors
+./gradlew -Pheartline.demoData=true :phone:assembleDebug    # phone: sample history
+```
+
+The flags are independent and off by default. Use a fresh test installation for the phone:
+it seeds sample records once, only if the history is empty. The watch flag replaces the sensor
+sources, not the phone pairing or setup steps. For real sensor checks, build without these flags
+and follow [device testing](docs/DEVICE_TESTING.md).
 
 ## Pull requests
 1. Fork the repository and create a branch from `main`.
