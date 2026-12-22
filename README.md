@@ -105,6 +105,7 @@ The app asks you to accept both on first launch.
 ./gradlew test verifyPaparazziDebug                  # JVM, Robolectric and screenshot tests
 ./gradlew ktlintCheck                                 # lint
 ./gradlew -Pheartline.fakeSensors=true :wear:assembleDebug   # watch app with simulated sensors
+./gradlew -Pheartline.demoData=true :phone:assembleDebug    # sample history on a fresh phone install
 ```
 
 Requirements: JDK 21 and the Android SDK (compile SDK 37).
@@ -113,6 +114,7 @@ Requirements: JDK 21 and the Android SDK (compile SDK 37).
 |---|---|
 | `shared/` | Kotlin/JVM: models, sync protocol, and the ECG, HRV, rhythm, blood pressure and stress algorithms, with JVM tests |
 | `datalayer/` | Android library: the sync transport over the Wearable Data Layer |
+| `bubbles/` | Shared Compose graphics for phone and watch, including the animated particle globe |
 | `phone/` | Phone app (Jetpack Compose, Material 3, Room, Koin, Glance widgets) |
 | `wear/` | Watch app (Wear Compose, Samsung Health Sensor SDK, tiles and complications) |
 | `tools/` | Model training and evaluation, screenshot and release scripts |
