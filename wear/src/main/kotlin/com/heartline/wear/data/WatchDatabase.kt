@@ -24,7 +24,7 @@ data class WatchRecordEntity(
     val metaJson: String,
     val startedAtMs: Long,
     val wavePath: String?,
-    val delivered: Boolean = false,
+    val delivered: Boolean = false
 )
 
 @Dao
@@ -34,6 +34,9 @@ interface WatchRecordDao {
 
     @Query("SELECT * FROM records WHERE delivered = 0 ORDER BY startedAtMs")
     suspend fun pending(): List<WatchRecordEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM records WHERE delivered = 0)")
+    suspend fun hasPending(): Boolean
 
     @Query("SELECT * FROM records WHERE id = :id")
     suspend fun get(id: String): WatchRecordEntity?
@@ -70,6 +73,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages ORDER BY createdAtMs LIMIT 200")
     suspend fun pending(): List<MessageEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM messages)")
+    suspend fun hasPending(): Boolean
+
     @Query("DELETE FROM messages WHERE createdAtMs <= :throughMs")
     suspend fun deleteThrough(throughMs: Long)
 
@@ -92,7 +98,7 @@ abstract class WatchDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `messages` (`id` TEXT NOT NULL, `path` TEXT NOT NULL, `payload` BLOB NOT NULL, " +
-                        "`createdAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                        "`createdAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`))"
                 )
             }
         }

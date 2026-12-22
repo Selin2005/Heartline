@@ -19,12 +19,12 @@ import com.heartline.shared.sync.Envelope
 import com.heartline.shared.sync.WatchSyncEngine
 import com.heartline.wear.data.WatchRecordStore
 import com.heartline.wear.di.APP_SCOPE
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import java.util.concurrent.TimeUnit
 
 /** Pushes the outbox to the phone; retried with backoff until everything is acked. */
 class SyncWorker(context: Context, params: WorkerParameters) :
@@ -38,9 +38,7 @@ class SyncWorker(context: Context, params: WorkerParameters) :
         engine.flush()
         // Log segments and raw sensor sessions that haven't reached the phone yet.
         logs.run()
-        // Heart-rate batches and alerts wait in the outbox too: retried like records, not left for the next delivery.
-        val waiting = store.pending().isNotEmpty() || store.pendingMessages().isNotEmpty()
-        return if (!waiting && !logs.stalled) Result.success() else Result.retry()
+        return if (logs.stalled || store.hasPending()) Result.retry() else Result.success()
     }
 
     companion object {
