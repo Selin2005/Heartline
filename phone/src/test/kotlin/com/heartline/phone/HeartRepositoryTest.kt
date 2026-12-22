@@ -43,6 +43,19 @@ class HeartRepositoryTest {
     private val notified = mutableListOf<HealthAlert>()
     private lateinit var repo: HeartRepository
 
+    @Test
+    fun duplicateAndOutOfOrderCarrierReceiptsCannotDowngradeDelivery() = runBlocking {
+        val dao = db.emergency()
+        val part = com.heartline.phone.emergency.Receipt("event", "recipient", 0, "Submitted")
+        dao.claim(listOf(part))
+        assertEquals(-1L, dao.claim(listOf(part)).single())
+        assertEquals(1, dao.result("event", "recipient", 0, "Sent"))
+        assertEquals(0, dao.result("event", "recipient", 0, "Failed"))
+        assertEquals(1, dao.result("event", "recipient", 0, "Delivered"))
+        assertEquals(0, dao.result("event", "recipient", 0, "Sent"))
+        assertEquals("Delivered", dao.parts("event").single().status)
+    }
+
     @Before
     fun setUp() {
         db = HeartlineDatabase.inMemory(ApplicationProvider.getApplicationContext())

@@ -121,7 +121,7 @@ internal fun Context.notifyHelp(
         PendingIntent.getActivity(
             this,
             0,
-            openHelp(),
+            if (countdown) openHelp() else openHelp(true).putExtra("event", e.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     val builder =
@@ -223,11 +223,11 @@ class HelpReceiver : BroadcastReceiver() {
                         val report =
                             android.telephony.SmsMessage.createFromPdu(pdu, format) ?: return@launch
                         if (report.isStatusReportMessage && report.status == 0) {
-                            center.dao.result(args[0], args[1], args[2].toInt(), "Delivered")
+                            center.receipt(args[0], args[1], args[2].toInt(), "Delivered")
                         }
                     }
                     "sent" ->
-                        center.dao.result(
+                        center.receipt(
                             args[0],
                             args[1],
                             args[2].toInt(),

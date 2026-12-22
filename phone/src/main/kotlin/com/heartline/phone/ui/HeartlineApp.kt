@@ -725,11 +725,13 @@ fun HeartlineApp(
                     val vm: DiagnosticsViewModel = koinViewModel()
                     val ui by vm.ui.collectAsStateWithLifecycle()
                     val pickFolder = rememberLogFolderPicker(ui.folder) { vm.export(it) }
+                    val pickLocal = rememberLogFolderPicker(ui.folder) { vm.export(it, phoneOnly = true) }
                     DiagnosticsScreen(
                         ui,
                         onBack = goBack,
                         onEnabled = { vm.setEnabled(it) },
                         onExport = pickFolder,
+                        onLocalExport = pickLocal,
                         onDelete = { vm.delete() },
                     )
                 }

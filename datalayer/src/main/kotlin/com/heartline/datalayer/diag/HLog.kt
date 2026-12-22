@@ -106,13 +106,15 @@ object HLog {
      * Writes out everything logged so far and closes the current segment: the segments then hold
      * the whole log, oldest first, ready to export one by one.
      */
-    fun sealedSegments(): List<File> = runCatching {
+    fun sealedSegments(): List<File> = sealResult().getOrDefault(emptyList())
+
+    fun sealResult(): Result<List<File>> = runCatching {
         writer.submit<List<File>> {
             flushNow()
             file?.seal()
             file?.segments().orEmpty()
         }.get(30, TimeUnit.SECONDS)
-    }.getOrDefault(emptyList())
+    }
 
     /** The closed segments now on disk, oldest first (the current one stays open). */
     fun segmentFiles(): List<File> = file?.segments().orEmpty()

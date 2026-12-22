@@ -75,14 +75,32 @@ interface EmergencyDao {
     suspend fun claim(parts: List<Receipt>): List<Long>
 
     @Query(
-        "UPDATE emergency_delivery SET status=:status WHERE event=:id AND person=:person AND part=:part AND status IN ('Unknown','Sent')"
+        "UPDATE emergency_delivery SET status=:status WHERE event=:id AND person=:person AND part=:part AND (status IN ('Unknown','Submitted') OR (status='Sent' AND :status='Delivered'))"
     )
-    suspend fun result(id: String, person: String, part: Int, status: String)
+    suspend fun result(id: String, person: String, part: Int, status: String): Int
+
+    @Query("UPDATE emergency_delivery SET status=:state WHERE event=:id AND person=:person AND status='Unknown'")
+    suspend fun updateParts(id: String, person: String, state: String)
+
+    @Query("DELETE FROM emergency_delivery WHERE event=:id AND person=:person AND part=-1")
+    suspend fun removePlaceholder(id: String, person: String)
 
     @Query(
         "DELETE FROM emergency_delivery WHERE event IN (SELECT id FROM emergency_events WHERE `at` < :before)"
     )
     suspend fun prune(before: Long)
+
+    @Query("SELECT * FROM emergency_delivery WHERE event=:id")
+    suspend fun parts(id: String): List<Receipt>
+
+    @Query("SELECT * FROM emergency_events WHERE phase IN ('Detected','Checking','Submitting') ORDER BY `at`")
+    suspend fun unfinished(): List<Episode>
+
+    @Query("DELETE FROM emergency_events WHERE id=:id AND phase='Detected'")
+    suspend fun discard(id: String)
+
+    @Query("SELECT * FROM emergency_events WHERE `at` >= :start AND `at` < :end ORDER BY `at` DESC")
+    fun between(start: Long, end: Long): Flow<List<Episode>>
 
     @Query("DELETE FROM emergency_events") suspend fun clear()
 }

@@ -46,6 +46,7 @@ class HeartRepository(
     private val settings: suspend () -> MonitorSettings = { MonitorSettings() },
     private val age: suspend () -> Int? = { null },
     private val symptomTimes: suspend (fromMs: Long) -> List<Long> = { emptyList() },
+    private val persist: suspend (HealthAlert, AlertEntity) -> Long = { _, row -> dao.insertAlert(row) },
     private val onStored: suspend (HealthAlert) -> Unit = {},
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val newId: () -> String = { UUID.randomUUID().toString() },
@@ -161,7 +162,7 @@ class HeartRepository(
     /** Insert before dispatch. Watch resends preserve the original receipt and read state. */
     private suspend fun insert(alert: HealthAlert, from: String?) {
         val delivered = alert.watchPosted == true
-        val row = dao.insertAlert(
+        val row = persist(alert,
             AlertEntity(
                 alert.id, alert.kind, alert.atMs, alert.bpm, alert.windowStartsMs.size,
                 threshold = alert.threshold, context = alert.context, normal = alert.normal, trend = alert.trend,

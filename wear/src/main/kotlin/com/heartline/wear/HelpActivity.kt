@@ -37,11 +37,20 @@ import org.koin.android.ext.android.inject
 class HelpActivity : ComponentActivity() {
     private val transport: DataLayerTransport by inject()
 
+    private var currentRequest = ""
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("request", currentRequest)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("help", 0)
         val active = prefs.getLong("due", 0) > System.currentTimeMillis()
-        val id = if (active) prefs.getString("id", "").orEmpty() else UUID.randomUUID().toString()
+        val id = intent.getStringExtra("cancelId") ?: savedInstanceState?.getString("request")
+            ?: if (active) prefs.getString("id", "").orEmpty() else UUID.randomUUID().toString()
+        currentRequest = id
         val due = prefs.getLong("due", 0)
         val practice = id.startsWith("practice-")
         val fromNotice = intent.hasExtra("cancelId")
@@ -49,13 +58,14 @@ class HelpActivity : ComponentActivity() {
             HeartlineWearTheme {
                 var confirm by remember { mutableStateOf(false) }
                 var offerDialer by remember { mutableStateOf(false) }
-                var busy by remember { mutableStateOf(false) }
+                var busy by remember { mutableStateOf(prefs.getString("submitted", null) == id) }
                 var status by remember { mutableStateOf("") }
                 var left by remember { mutableLongStateOf(due - System.currentTimeMillis()) }
                 val scope = rememberCoroutineScope()
                 fun send(action: String) {
-                    if (busy) return
+                    if (busy && action != "status") return
                     busy = true
+                    if (action == "sos" || action == "now") prefs.edit().putString("submitted", id).apply()
                     status = if (action == "cancel") "Cancelling…" else "Contacting phone…"
                     scope.launch {
                         val sent =
@@ -68,23 +78,27 @@ class HelpActivity : ComponentActivity() {
                                 }
                                 .getOrDefault(false)
                         delay(if (sent) 7000 else 0)
-                        if (prefs.getString("reply", "") != id) {
+                        if (!prefs.contains("result:$id")) {
                             status = "Not confirmed. Check your phone now."
                             offerDialer = !practice && action != "cancel"
                         }
                     }
                 }
                 LaunchedEffect(id) {
+                    var retries = 0
                     while (true) {
                         left = due - System.currentTimeMillis()
-                        if (prefs.getString("reply", "") == id) {
-                            status = prefs.getString("status", "").orEmpty()
+                        if (prefs.contains("result:$id")) {
+                            status = prefs.getString("result:$id", "").orEmpty()
                             offerDialer = !practice && status in listOf(
                                 "Review contacts on phone", "Finish setup on phone", "No active contacts",
-                                "Confirm on phone", "Unavailable", "Check delivery", "Expired",
+                                "Confirm on phone", "Unavailable", "Check delivery", "Expired", "Failed", "Partial", "Unknown",
                             )
                             busy = true
-                            break
+                            if (status in setOf("Delivered", "Cancelled", "Failed", "Practice complete")) break
+                        }
+                        if (!practice && (busy || (active && left <= 0)) && ++retries % 40 == 0 && retries <= 240) {
+                            launch { runCatching { transport.sendToOne("/hl/v1/help", "status|$id".encodeToByteArray()) } }
                         }
                         delay(250)
                     }
@@ -121,6 +135,12 @@ class HelpActivity : ComponentActivity() {
                                 status.ifEmpty { "Check phone for status" },
                                 textAlign = TextAlign.Center,
                             )
+                            if (active && left > 0 && !prefs.contains("result:$id") && status.startsWith("Not confirmed")) {
+                                Button({ busy = false; send("cancel") }) { Text("Retry cancel") }
+                            }
+                            if (!practice && status !in setOf("Delivered", "Failed", "Cancelled")) {
+                                Button({ send("status") }) { Text("Check status") }
+                            }
                             if (offerDialer) {
                                 Button({
                                     runCatching { startActivity(Intent(Intent.ACTION_DIAL)) }.onFailure {
@@ -154,6 +174,7 @@ class HelpActivity : ComponentActivity() {
 
     companion object {
         @SuppressLint("MissingPermission")
+        @Synchronized
         fun receive(ctx: Context, data: String) {
             val a = data.split('|')
             if (a.size < 3) return
@@ -164,7 +185,17 @@ class HelpActivity : ComponentActivity() {
             }
             val manager = ctx.getSystemService(NotificationManager::class.java)
             if (a[0] == "end") {
-                val edit = prefs.edit().putString("reply", a[1]).putString("status", a[2])
+                val id = a[1]
+                val rank = a.getOrNull(3)?.toIntOrNull() ?: if (a[2] == "Submitting") 1 else 2
+                if (rank < prefs.getInt("rank:$id", -1)) return
+                val edit = prefs.edit().putString("result:$id", a[2]).putInt("rank:$id", rank)
+                    .putLong("received:$id", System.currentTimeMillis())
+                prefs.all.forEach { (key, time) ->
+                    if (key.startsWith("received:") && time is Long && System.currentTimeMillis() - time > 86400000L && key != "received:$id") {
+                        val old = key.substringAfter(':')
+                        edit.remove(key).remove("result:$old").remove("rank:$old")
+                    }
+                }
                 if (prefs.getString("id", "") == a[1]) {
                     manager.cancel(7198)
                     edit.remove("due")
@@ -178,7 +209,7 @@ class HelpActivity : ComponentActivity() {
                     !prefs.getString("id", "").orEmpty().startsWith("practice-")
             )
                 return
-            if (a[0] != "start" || a.size != 4 || a[1] == prefs.getString("reply", "")) return
+            if (a[0] != "start" || a.size != 4 || prefs.getInt("rank:${a[1]}", -1) > 0) return
             val due = a[2].toLongOrNull() ?: return
             val left = due - System.currentTimeMillis()
             if (left !in 1..62000) return

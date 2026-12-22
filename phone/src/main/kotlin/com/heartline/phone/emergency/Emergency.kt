@@ -165,7 +165,7 @@ fun message(
 
 /** Monotonic time is valid only on the same boot. A late alarm cannot resurrect an incident. */
 internal fun validDeadline(boot: Int, currentBoot: Int, remaining: Long, early: Boolean): Boolean =
-    boot >= 0 && boot == currentBoot && remaining in -5000L..(if (early) 60000L else 0L)
+    boot >= 0 && boot == currentBoot && remaining in -30000L..(if (early) 60000L else 0L)
 
 /** A contact's delivery status is only as good as the least certain SMS segment. */
 internal fun combinedStatus(parts: List<Receipt>): String =
@@ -174,5 +174,24 @@ internal fun combinedStatus(parts: List<Receipt>): String =
         parts.any { it.status == "Failed" } -> "Failed"
         parts.any { it.status == "Unknown" } -> "Unknown"
         parts.all { it.status == "Delivered" } -> "Delivered"
+        parts.any { it.status == "Submitted" } -> "Submitted"
         else -> "Sent"
     }
+
+internal fun deliveryState(parts: List<Receipt>): String = when {
+    parts.isEmpty() -> "Unknown"
+    parts.all { it.status == "Failed" } -> "Failed"
+    parts.any { it.status == "Failed" } -> "Partial"
+    else -> combinedStatus(parts)
+}
+
+internal val deliveryPhases = setOf("Submitted", "Sent", "Delivered", "Partial", "Unknown", "Check delivery")
+
+internal fun Episode.blocks(kind: Trigger) =
+    phase in deliveryPhases && items().any { it.kind == kind }
+
+internal fun Episode.eligible(p: Protection, currentBoot: Int): Boolean {
+    val signals = items()
+    return boot >= 0 && boot == currentBoot && revision == p.revision && p.ready &&
+        signals.isNotEmpty() && signals.all { it.kind in p.triggers && it.kind in Trigger.entries.take(4) }
+}

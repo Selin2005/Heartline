@@ -141,10 +141,10 @@ internal fun Countdown(
                         if (seconds > 0) Button(
                             onClick = cancel,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black),
-                        ) { Text("I'm okay") }
+                            colors = ButtonDefaults.buttonColors(containerColor = if (simulation) accent else Color.White, contentColor = Color.Black),
+                        ) { Text(if (simulation) "Stop practice" else "I'm okay · Cancel alert") }
                         if (!simulation && seconds > 0) OutlinedButton(onClick = send, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                            Text(if (floating) "Open Heartline" else "Send help now", color = Color.White)
+                            Text(if (floating) "Open Heartline" else "Send help now", color = if (floating) Color.White else accent)
                         }
                     }
                 }

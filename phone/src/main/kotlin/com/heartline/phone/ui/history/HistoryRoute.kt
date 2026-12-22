@@ -3,6 +3,8 @@
 
 package com.heartline.phone.ui.history
 
+import com.heartline.phone.emergency.Episode
+import com.heartline.phone.emergency.openHelp
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -92,7 +94,20 @@ internal data class HistoryPage(
     val rows: Map<LocalDate, List<TimelineEntry>>,
     val previous: LocalDate?,
     val fahrenheit: Boolean,
+    val emergency: List<Episode> = emptyList(),
 )
+
+internal val HistoryFilter.includesEmergency get() = !alertsOnly && metric == null &&
+    category in setOf(EventCategory.ALL, EventCategory.EMERGENCY) && source == Source.ALL && result == ResultFilter.ALL
+
+private data class HistoryItem(val at: Long, val key: String, val row: TimelineEntry? = null, val event: Episode? = null)
+
+private fun HistoryPage.days(period: Period): Map<LocalDate, List<HistoryItem>> {
+    val all = rows.values.flatten().map { HistoryItem(it.at, it.key, row = it) } +
+        emergency.map { HistoryItem(it.at, "emergency-${it.id}", event = it) }
+    return all.sortedWith(compareBy<HistoryItem> { it.row?.attempts?.isNotEmpty() == true }.thenByDescending { it.at })
+        .groupBy { period.date(it.at) }.toSortedMap(reverseOrder())
+}
 
 @Composable
 fun HistoryRoute(
@@ -108,6 +123,7 @@ fun HistoryRoute(
     val heart = koinInject<HeartDao>()
     val bp = koinInject<BpDao>()
     val settings = koinInject<SettingsRepository>()
+    val emergency = koinInject<com.heartline.phone.emergency.EmergencyCenter>().dao
     val today = today()
     var dates by rememberSaveable { mutableStateOf(DateFilter.recentHistory) }
     val period = dates.period(today)
@@ -133,9 +149,11 @@ fun HistoryRoute(
                     readings.history(period, filter).withEvents(period, filter, alerts, attempts, probes, cuff, calibrations)
                 }
             }
-            combine(measurements, events, records.previousReading(period.from), settings.monitor) { readings, historyEvents, prior, prefs ->
+            val emergencies = if (filter.includesEmergency) emergency.between(period.from, period.until)
+                else kotlinx.coroutines.flow.flowOf(emptyList())
+            combine(measurements, events, records.previousReading(period.from), settings.monitor, emergencies) { readings, historyEvents, prior, prefs, alerts ->
                 val rows = historyEvents(readings)
-                Result.success(HistoryPage(rows, prior?.let(period::date), prefs.temperatureFahrenheit))
+                Result.success(HistoryPage(rows, prior?.let(period::date), prefs.temperatureFahrenheit, alerts))
             }.catch { emit(Result.failure(it)) }.flowOn(Dispatchers.Default)
         }
         pages.collectAsStateWithLifecycle(null).value
@@ -181,6 +199,7 @@ internal fun HistoryScreen(
     val context = LocalContext.current
     val resources = context.resources
     val selection = FilterSelection(dates, filter)
+    val days = remember(period, page) { page?.days(period).orEmpty() }
     fun apply(next: FilterSelection) {
         onPeriod(next.dates)
         onFilter(requireNotNull(next.history))
@@ -201,9 +220,7 @@ internal fun HistoryScreen(
         item {
             FilterStrip(filter.metric, selection, { onFilter(filter.copy(metric = it).compatible()) }, { apply(selection.reset()) })
         }
-        if (filter.category == EventCategory.EMERGENCY) {
-            item { com.heartline.phone.emergency.EmergencyHistory(period.from, period.until) }
-        } else if (page == null) {
+        if (page == null) {
             item { LoadStatus(failed, onRetry) }
         } else {
             if (filter.alertsOnly && page.rows.values.any { day -> day.any { it.alert?.read == false } }) {
@@ -213,7 +230,7 @@ internal fun HistoryScreen(
                     }, Modifier.gutter())
                 }
             }
-            if (page.rows.isEmpty()) {
+            if (page.rows.isEmpty() && page.emergency.isEmpty()) {
                 item {
                     RoundedCard(Modifier.gutter()) {
                         Text(stringResource(R.string.timeline_empty), style = MaterialTheme.typography.titleMedium)
@@ -221,9 +238,22 @@ internal fun HistoryScreen(
                     }
                 }
             }
-            page.rows.forEach { (day, rows) ->
+            days.forEach { (day, rows) ->
                 item(key = day.toEpochDay()) { SectionHeader(day.displayDate()) }
-                items(rows, key = { it.key }) { row ->
+                items(rows, key = { it.key }) { item ->
+                    val event = item.event
+                    if (event != null) {
+                        RoundedCard(Modifier.animateItem().gutter(), contentPadding = 0.dp) {
+                            CardRow(
+                                title = stringResource(R.string.help_history),
+                                subtitle = displayTime(event.at, period.zone) + " · " + event.phase,
+                                trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.onSurfaceVariant) },
+                                onClick = { context.startActivity(context.openHelp(true).putExtra("event", event.id)) },
+                            )
+                        }
+                        return@items
+                    }
+                    val row = requireNotNull(item.row)
                     val alert = row.alert
                     if (alert != null) {
                         RoundedCard(Modifier.animateItem().gutter(), contentPadding = 0.dp) {

@@ -170,6 +170,7 @@ class DiagnosticsTest {
         assertTrue(entries.getValue("phone.log").startsWith("phone head"))
         assertTrue(entries.getValue("sessions/unreadable-1.txt").contains("unreadable"))
         assertFalse(entries.values.any { it.contains("private data") })
+        assertTrue(entries.getValue("export-status.txt").contains("Unreadable sessions: 1"))
         assertTrue(entries.getValue("watch.log").startsWith("watch head"))
         val folders = entries.keys.filter { it.startsWith("sessions/") && it.endsWith("/header.json") }.map { it.split('/')[1] }.distinct()
         // ECG, BP session A once, and B from the phone.

@@ -9,6 +9,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EmergencyTest {
+    @Test
+    fun confirmedAlertsHaveAnIndependentCooldownAndRequireTheOriginalSettings() {
+        val p = Protection(enabled = true, contacts = listOf(Contact()), triggers = setOf(Trigger.HIGH))
+        val e = Episode("event", 1, """[{"kind":"HIGH"}]""", "Submitted", p.revision, 60, 7, "Health alert")
+        assertTrue(e.eligible(p, 7))
+        assertFalse(e.eligible(p, 8))
+        assertFalse(e.eligible(p.copy(revision = "changed"), 7))
+        assertFalse(e.eligible(p.copy(enabled = false), 7))
+        assertFalse(e.copy(signals = """[{"kind":"TEST"}]""").eligible(p, 7))
+        assertTrue(e.blocks(Trigger.HIGH))
+        assertFalse(e.blocks(Trigger.LOW))
+        for (status in listOf("Failed", "Cancelled", "Expired", "Manual only", "Unavailable")) {
+            assertFalse(e.copy(phase = status).blocks(Trigger.HIGH))
+        }
+    }
+
+    @Test
+    fun threeRecipientsAndMultipleSegmentsDoNotImplyDelivery() {
+        val parts = listOf("a", "b", "c").flatMap { id -> (0..2).map { Receipt("event", id, it, "Delivered") } }
+        assertEquals("Delivered", deliveryState(parts))
+        assertEquals("Submitted", deliveryState(parts + Receipt("event", "a", 3, "Submitted")))
+        assertEquals("Partial", deliveryState(parts + Receipt("event", "a", 3, "Failed")))
+        assertEquals("Failed", deliveryState(parts.map { it.copy(status = "Failed") }))
+        assertEquals("Unknown", deliveryState(emptyList()))
+        assertEquals("+989123456789", normalizeDigits("+۹۸۹۱۲٣٤٥٦٧٨٩"))
+    }
+
     @Test(expected = kotlinx.coroutines.CancellationException::class)
     fun leavingSettingsIsNotAnUnlockFailure() {
         contactFailure(kotlinx.coroutines.CancellationException())
@@ -38,7 +65,9 @@ class EmergencyTest {
         assertTrue(validDeadline(3, 3, 0, false))
         assertTrue(validDeadline(3, 3, 59000, true))
         assertFalse(validDeadline(3, 4, 0, false))
-        assertFalse(validDeadline(3, 3, -5001, false))
+        assertTrue(validDeadline(3, 3, -15000, false))
+        assertTrue(validDeadline(3, 3, -30000, false))
+        assertFalse(validDeadline(3, 3, -30001, false))
         assertFalse(validDeadline(-1, -1, 0, false))
     }
 

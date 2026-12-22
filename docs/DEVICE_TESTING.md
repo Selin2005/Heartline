@@ -281,11 +281,11 @@ Never try to trigger a health alert by changing your own breathing, medication o
   step. Skip monitoring and contact setup. Confirm that no SMS or location prompt appeared.
 - Update a configured phone and watch together. Accept the revised terms. Check that the
   existing profile, measurements and monitoring choices remain and SMS is still off.
-- In **Settings → Notifications → Emergency contacts**, add a consenting test number. Verify
+- In **Settings → Emergency → Emergency contacts**, add a consenting test number. Verify
   duplicate rejection and the three-contact limit. Compare English and Persian previews, the
   SMS part count and per-person overrides. Decline location access and check that setup can
   continue. Review approximate, precise and background access separately.
-- Choose **Try a simulation**. Cancel from the phone and then the watch in separate runs. Check
+- Choose **Practice and testing → Try a simulation**. Cancel from the phone and then the watch in separate runs. Check
   that the other device stops counting down. Leave a third simulation to expire. No message
   should appear in the messaging app or carrier activity. Disconnect the watch during a fourth
   attempt. A disconnected watch must never confirm cancellation.
@@ -300,3 +300,32 @@ Never try to trigger a health alert by changing your own breathing, medication o
 - Check **Hostory → Emergency alerts**, clear health history and verify that contacts remain.
   On a disposable test profile only, verify that a full reset removes the directory as well.
   Exclude contact details, real health values, message bodies and coordinates from bug reports.
+
+### Recovery and delivery regression checks
+
+Use the simulated carrier in `EmergencyDispatchTest` for dispatch timing. Practice mode never
+exercises the real carrier. For each device run, record phone and watch versions, OS versions,
+battery mode, elapsed time, expected and observed states, and any missing acknowledgements.
+
+- [ ] Confirm that the 60-second countdown is cancellable. Exercise cancellation at the end of
+  the window, simultaneous alarm and app callbacks, and duplicate watch messages. Each request
+  can have at most one handoff per recipient. A fresh alert must still work after a failed one.
+- [ ] With an instrumented clock, delay the scheduled callback by 15, 30 and 31 seconds.
+  The first two are eligible only if the same SIM, permissions, settings and boot still apply.
+  The last requires manual review. Rebooting must prevent automatic replay.
+- [ ] Recreate the process before notification, during countdown and after carrier handoff.
+  Check restoration of the original deadline for confirmed countdowns. An uncertain handoff
+  must stay unconfirmed. Compare sent and delivered receipts for all parts and recipients.
+- [ ] Reconnect the watch and use **Check status**. Send delayed replies for two IDs in reverse
+  order. Confirm one request cannot replace another or regress a delivered receipt.
+- [ ] Check **Floating countdown** with permission granted, revoked and denied. Test an unlocked
+  phone over another app, then lock the screen. Confirm private details stay hidden. Repeat
+  with battery saver, Doze and Samsung background restrictions. A powered-off phone cannot send.
+- [ ] Check Hostory in All and Emergency views. Open an older item, then delete its source
+  pressure record. Confirm the deleted value is absent and unrelated alerts remain.
+- [ ] With the watch disconnected, choose **Phone only** and inspect `export-status.txt`.
+  Repeat with a damaged segment, a revoked folder grant and a full destination. Verify that
+  errors are actionable and no incomplete ZIP is presented as successful.
+- [ ] Review Home, setup, monitoring, contacts, countdown, results, filters and PDF preview at
+  320, 360, 412 and 480 dp, in both themes, RTL and landscape. Check TalkBack order, large
+  fonts (130%, 150%, 200%), reduced motion, camera cutouts and both round watch sizes.

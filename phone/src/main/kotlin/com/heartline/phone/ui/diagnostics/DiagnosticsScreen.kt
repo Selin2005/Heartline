@@ -73,6 +73,7 @@ fun DiagnosticsScreen(
     onBack: (() -> Unit)? = null,
     onEnabled: (Boolean) -> Unit = {},
     onExport: () -> Unit = {},
+    onLocalExport: (() -> Unit)? = null,
     onDelete: () -> Unit = {},
 ) {
     val colors = HeartlineTheme.colors
@@ -94,7 +95,16 @@ fun DiagnosticsScreen(
         AlertDialog(
             onDismissRequest = { prompt = null },
             title = { Text(title) },
-            text = { Text(message) },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    Text(message)
+                    if (exporting && onLocalExport != null) {
+                        TextButton(onClick = { prompt = null; onLocalExport() }) {
+                            Text("Phone only · Skip watch logs")
+                        }
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     prompt = null
@@ -142,12 +152,12 @@ fun DiagnosticsScreen(
                     }
                     else -> {
                         if (saved != null) {
-                            if (saved.watchReached && saved.missingParts == 0) {
+                            if ((saved.watchReached || saved.phoneOnly) && saved.missingParts == 0) {
                                 Result(Icons.Rounded.CheckCircle, colors.statusNormal, stringResource(R.string.diag_saved, saved.file))
                             } else {
                                 Text("Partial export · ${saved.file}", color = colors.statusWarn)
                             }
-                            if (!saved.watchReached) Result(Icons.Rounded.ErrorOutline, colors.statusWarn, stringResource(R.string.diag_watch_unreachable))
+                            if (!saved.watchReached && !saved.phoneOnly) Result(Icons.Rounded.ErrorOutline, colors.statusWarn, stringResource(R.string.diag_watch_unreachable))
                             if (saved.missingParts > 0) {
                                 Result(Icons.Rounded.ErrorOutline, colors.statusWarn, stringResource(R.string.diag_watch_missing, saved.missingParts))
                             }
@@ -157,7 +167,7 @@ fun DiagnosticsScreen(
                             Result(Icons.Rounded.ErrorOutline, colors.statusWarn, stringResource(R.string.diag_failed, error))
                             Spacer(Modifier.height(12.dp))
                         }
-                        PillButton(stringResource(R.string.diag_export), onClick = { prompt = "export" })
+                        PillButton(if (error == null) stringResource(R.string.diag_export) else "Try again", onClick = { prompt = "export" })
                     }
                 }
                 if (!ui.enabled) {

@@ -3,6 +3,10 @@
 
 package com.heartline.phone.emergency
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -61,7 +65,7 @@ class EmergencyActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
-            AppTheme { EmergencyScreen(center, intent.getBooleanExtra("history", false), ::finish) }
+            AppTheme { EmergencyScreen(center, intent.getBooleanExtra("history", false), intent.getStringExtra("event"), ::finish) }
         }
     }
 }
@@ -158,32 +162,48 @@ private fun FieldsEditor(f: Fields, persian: Boolean, change: (Fields) -> Unit) 
     }
 }
 
+private val contactSaver = Saver<Contact, String>(
+    save = { Json.encodeToString(it) },
+    restore = { Json.decodeFromString<Contact>(it) },
+)
+
+internal fun normalizeDigits(value: String) =
+    value.map { it.digitToIntOrNull()?.digitToChar() ?: it }.joinToString("")
+
 @Composable
 private fun EditContact(person: Contact, p: Protection, done: (Protection) -> Unit) {
     val ctx = LocalContext.current
-    var a by remember { mutableStateOf(person) }
+    var a by rememberSaveable(person.id, stateSaver = contactSaver) { mutableStateOf(person) }
+    var pickerError by remember { mutableStateOf(false) }
+    var region by rememberSaveable { mutableStateOf(java.util.Locale.getDefault().country) }
     var consent by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val pick =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result
             ->
             result.data?.data?.let { uri ->
+                pickerError = true
                 runCatching {
                     ctx.contentResolver
                         .query(uri, arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER), null, null, null)
                         ?.use {
-                            if (it.moveToFirst())
+                            if (it.moveToFirst()) {
+                                consent = false
+                                pickerError = false
                                 a =
                                     a.copy(
                                         name = it.getString(0).orEmpty(),
-                                        number = it.getString(1).orEmpty(),
+                                        number = normalizeDigits(it.getString(1).orEmpty()),
                                     )
+                            }
                         }
                 }
             }
         }
-    val number = PhoneNumberUtils.normalizeNumber(a.number)
-    val rawValid = a.number.trim().matches(Regex("[+][0-9 ()-]+"))
+    val digits = normalizeDigits(a.number.trim())
+    val number = if (digits.startsWith("+")) PhoneNumberUtils.normalizeNumber(digits)
+        else runCatching { PhoneNumberUtils.formatNumberToE164(digits, region) }.getOrNull().orEmpty()
+    val rawValid = digits.matches(Regex("[+]?[0-9 ()-]+"))
     val valid =
         rawValid &&
             number.matches(Regex("[+][1-9][0-9]{7,14}")) &&
@@ -194,15 +214,24 @@ private fun EditContact(person: Contact, p: Protection, done: (Protection) -> Un
     Panel {
         TonalPillButton(
             "Choose from contacts",
-            { runCatching { pick.launch(Intent(Intent.ACTION_PICK, Phone.CONTENT_URI)) } },
+            { runCatching { pick.launch(Intent(Intent.ACTION_PICK, Phone.CONTENT_URI)) }.onFailure { pickerError = true } },
         )
+        if (pickerError) Text("Could not read this contact. Enter the details below.")
         Entry("Name", a.name) { a = a.copy(name = it) }
         Entry("Number with country code", a.number) {
+            consent = false
             a =
                 a.copy(
                     number =
                         it.map { ch -> ch.digitToIntOrNull()?.digitToChar() ?: ch }.joinToString("")
                 )
+        }
+        if (!digits.startsWith("+") && digits.isNotBlank()) {
+            Entry("Country code (IR, US, GB…)", region) {
+                consent = false
+                region = it.uppercase(java.util.Locale.ROOT).filter(Char::isLetter).take(2)
+            }
+            if (valid) Text("SMS destination · $number")
         }
         if (!valid && a.number.isNotBlank())
             Text("Use a unique personal mobile number starting with + and the country code.")
@@ -241,7 +270,11 @@ internal fun ActivityLog(
         Panel {
             Heading(e.items().joinToString { it.kind.label + " " + it.value }.ifBlank { "Details unavailable" })
             Text(DateFormat.getDateTimeInstance().format(java.util.Date(e.at)))
-            Text("${e.origin} · ${e.phase}")
+            Text("${e.origin} · ${e.phase}", color = when (e.phase) {
+                "Failed", "Partial", "Unknown", "Manual only", "Expired" -> HeartlineTheme.colors.statusWarn
+                "Delivered" -> HeartlineTheme.colors.statusNormal
+                else -> HeartlineTheme.colors.onSurfaceVariant
+            })
             receipts
                 .filter { it.event == e.id }
                 .groupBy { it.person }
@@ -271,9 +304,23 @@ internal fun EmergencyMenu(p: Protection, state: String, shortcut: Boolean, togg
     }
     Panel {
         Illustration(Scene.SHIELD, 92)
-        Text(state, style = MaterialTheme.typography.titleLarge, color = if (state == "Action required") c.statusWarn else c.onBackground)
+        Text(state, style = MaterialTheme.typography.titleLarge, color = if (state.startsWith("Action required")) c.statusWarn else c.onBackground)
         Text("For trusted contacts only. In an emergency, call local emergency services. Carrier charges may apply. Delivery is not guaranteed.",
             style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        if (state.startsWith("Action required")) TonalPillButton("Review SIM and permissions", { open("Delivery and permissions") })
+        if (p.ready) {
+            val ctx = LocalContext.current
+            val direct = ctx.direct(p)
+            val checks = listOf(
+                (if (direct) "Direct SMS" else "Confirm each SMS") to direct,
+                "Emergency notifications" to ctx.alertable(),
+                "Automatic countdown" to (p.triggers.isNotEmpty() && ctx.automatic(p)),
+            )
+            checks.forEach { (label, ok) ->
+                Text(if (ok) "✓  $label" else if (label == "Confirm each SMS") label else "$label · Off",
+                    color = if (ok) c.statusNormal else c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         if (p.active.isNotEmpty()) com.heartline.phone.ui.settings.SwitchRow("Enable requests for help", p.enabled, { open("toggle") })
     }
     RoundedCard(contentPadding = 0.dp) {
@@ -290,16 +337,16 @@ internal fun EmergencyMenu(p: Protection, state: String, shortcut: Boolean, togg
 }
 
 @Composable
-private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: () -> Unit) {
+private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, eventId: String?, finish: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val c = HeartlineTheme.colors
     var config by remember { mutableStateOf<Protection?>(null) }
     var status by remember { mutableStateOf("") }
     var loadFailure by remember { mutableStateOf<String?>(null) }
-    var page by remember { mutableStateOf(if (history) "Recent activity" else "") }
-    var editor by remember { mutableStateOf(Contact()) }
-    var defaults by remember { mutableStateOf(Fields()) }
+    var page by rememberSaveable { mutableStateOf(if (history) "Recent activity" else "") }
+    var editor by rememberSaveable(stateSaver = contactSaver) { mutableStateOf(Contact()) }
+    var defaults by rememberSaveable(stateSaver = Saver<Fields, String>(save = { Json.encodeToString(it) }, restore = { Json.decodeFromString<Fields>(it) })) { mutableStateOf(Fields()) }
     var wasPracticing by remember { mutableStateOf(false) }
     var confirmingId by remember { mutableStateOf<String?>(null) }
     val practice by center.practice.collectAsState()
@@ -340,6 +387,16 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
             loadFailure = message
         }
     }
+    var openedEvent by rememberSaveable { mutableStateOf(false) }
+    val focused = eventId
+    LaunchedEffect(eventId, config, events) {
+        val selected = events.find { it.id == eventId }
+        val loaded = config
+        if (!openedEvent && selected != null && loaded != null) {
+            openedEvent = true
+            page = "Recent activity"
+        }
+    }
     LaunchedEffect(config, revision) {
         config?.let { readiness = runCatching { center.readiness(it) }.getOrDefault("Temporarily unavailable") }
     }
@@ -373,6 +430,7 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
         when {
             simulation > 0 -> center.finishPractice()
             manual != null -> manual = null
+            focused != null && page == "Recent activity" -> finish()
             page == "Contact" -> page = "Emergency contacts"
             page.isNotEmpty() -> page = ""
             else -> finish()
@@ -441,10 +499,14 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                     val needsLocation = p.active.any { (it.fields ?: p.defaults).needsLocation }
                     val last =
                         events.firstOrNull {
-                            it.phase in listOf("Submitted", "Check delivery") &&
+                            it.phase in deliveryPhases &&
                                 it.canPrepare()
                         }
                     manual?.let { e ->
+                        if (e.revision != p.revision || !p.ready || !e.canPrepare() || e !in events) {
+                            Text("This request changed. Review recent activity.")
+                            return@Column
+                        }
                         Heading("Send separately · Confirm in Messages")
                         p.active.forEach { a ->
                             TonalPillButton(
@@ -456,6 +518,7 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                                                 ctx.position()
                                             else null
                                         val body = try {
+                                            check(center.config().revision == e.revision && center.dao.event(e.id) == e)
                                             center.text(e, p, a, point)
                                         } catch (error: Exception) {
                                             if (error is kotlinx.coroutines.CancellationException) throw error
@@ -487,7 +550,7 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                                 { save(p.copy(defaults = defaults)) },
                             )
                         }
-                        "Recent activity" -> ActivityLog(events, receipts, p) { manual = it }
+                        "Recent activity" -> ActivityLog(if (focused == null) events else events.filter { it.id == focused }, receipts, p) { manual = it }
                         else -> {
                             if (page.isEmpty()) {
                                 if (p.ready)
@@ -590,6 +653,7 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                                 }
                             if (page == "Delivery and permissions") Panel {
                                 Heading("Delivery")
+                                Text(readiness, color = if (readiness.startsWith("Action required")) c.statusWarn else c.onSurfaceVariant)
                                 OverlayOption()
                                 if (BuildConfig.DIRECT_SMS) Text(
                                     "Direct SMS can run while the screen is off or locked. Keep the phone powered on with SMS service. After a restart, unlock it first.",
@@ -705,6 +769,7 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
                             if (page == "Practice and testing") {
                                 Panel { OverlayOption() }
                                 Text("Practice the countdown without sending a message. The separate test message uses real SMS.")
+                                Text(readiness, color = if (readiness.startsWith("Action required")) c.statusWarn else c.onSurfaceVariant)
                                 TonalPillButton(
                                     "Try a simulation",
                                     {
@@ -733,7 +798,7 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
             if (t == Trigger.SAFE) {
                 val last =
                     events.firstOrNull {
-                        it.phase in listOf("Submitted", "Check delivery") &&
+                        it.phase in deliveryPhases &&
                             it.canPrepare()
                     }
                 receipts
@@ -791,21 +856,6 @@ private fun EmergencyScreen(center: EmergencyCenter, history: Boolean, finish: (
 }
 
 @Composable
-internal fun EmergencyHistory(from: Long, until: Long) {
-    val ctx = LocalContext.current
-    val center = remember { org.koin.mp.KoinPlatform.getKoin().get<EmergencyCenter>() }
-    val events by remember { center.dao.history() }.collectAsState(emptyList())
-    val receipts by remember { center.dao.receipts() }.collectAsState(emptyList())
-    var p by remember { mutableStateOf(Protection()) }
-    LaunchedEffect(Unit) { runCatching { center.config() }.onSuccess { p = it } }
-    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ActivityLog(events.filter { it.at in from until until }, receipts, p) {
-            ctx.startActivity(ctx.openHelp(true))
-        }
-    }
-}
-
-@Composable
 internal fun ContactReminder() {
     val context = LocalContext.current
     val center = remember { org.koin.mp.KoinPlatform.getKoin().get<EmergencyCenter>() }
@@ -814,11 +864,10 @@ internal fun ContactReminder() {
     var issue by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LifecycleResumeEffect(Unit) {
-        scope.launch {
-            val p = runCatching { center.config() }.getOrNull()
-            issue = p != null && center.readiness(p) == "Action required"
+        val job = scope.launch {
+            issue = runCatching { center.readiness(center.config()).startsWith("Action required") }.getOrDefault(true)
         }
-        onPauseOrDispose {}
+        onPauseOrDispose { job.cancel() }
     }
     fun dismiss() {
         prefs.edit().putBoolean("seen", true).apply()

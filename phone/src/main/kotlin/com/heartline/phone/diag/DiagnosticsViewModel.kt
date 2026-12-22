@@ -52,11 +52,22 @@ class DiagnosticsViewModel(
         export.update { it.copy(saved = null) }
     }
 
-    fun export(folder: Uri) = viewModelScope.launch {
-        repository.rememberFolder(folder.toString())
+    fun export(folder: Uri, phoneOnly: Boolean = false) = viewModelScope.launch {
+        if (export.value.exporting) return@launch
         export.update { it.copy(progress = PhoneLogExporter.Progress(PhoneLogExporter.Step.PHONE), saved = null, error = null) }
-        runCatching { exporter.export(folder) { p -> export.update { it.copy(progress = p) } } }
+        runCatching {
+            repository.rememberFolder(folder.toString())
+            exporter.export(folder, phoneOnly) { p -> export.update { it.copy(progress = p) } }
+        }
             .onSuccess { result -> export.update { it.copy(progress = null, saved = result) } }
-            .onFailure { e -> export.update { it.copy(progress = null, error = e.message ?: e.javaClass.simpleName) } }
+            .onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                val reason = when (e) {
+                    is SecurityException -> "Folder access lost. Choose a writable folder."
+                    is java.io.IOException -> "Check available storage and choose a writable folder."
+                    else -> e.javaClass.simpleName
+                }
+                export.update { it.copy(progress = null, error = reason) }
+            }
     }
 }

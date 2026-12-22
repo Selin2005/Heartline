@@ -96,7 +96,7 @@ val phoneModule = module {
     single {
         HeartRepository(
             get(),
-            onStored = { get<com.heartline.phone.emergency.EmergencyCenter>().observe(it) },
+            persist = { alert, row -> get<com.heartline.phone.emergency.EmergencyCenter>().store(alert, row) },
             onAlert = { alert -> get<AlertDispatcher>().dispatch(alert.id) },
             onRead = { get<AlertDispatcher>().dismiss(it) },
             onLimits = { limits -> get<SettingsRepository>().saveHeartLimits(limits) },

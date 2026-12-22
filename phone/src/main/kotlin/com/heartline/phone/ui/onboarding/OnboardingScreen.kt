@@ -151,7 +151,7 @@ fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
     val monitoring: com.heartline.phone.ui.model.MonitoringSetupViewModel = koinViewModel()
     val current by monitoring.current.collectAsStateWithLifecycle()
     val center = remember { org.koin.mp.KoinPlatform.getKoin().get<EmergencyCenter>() }
-    var ready by remember { mutableStateOf(false) }
+    var readiness by remember { mutableStateOf("Checking…") }
     var notices by remember { mutableStateOf(false) }
     val permission =
         androidx.activity.compose.rememberLauncherForActivityResult(
@@ -171,8 +171,8 @@ fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
         notices =
             ctx.getSystemService(android.app.NotificationManager::class.java)
                 .areNotificationsEnabled()
-        scope.launch { ready = runCatching { center.config().ready }.getOrDefault(false) }
-        onPauseOrDispose {}
+        val job = scope.launch { readiness = runCatching { center.readiness(center.config(), setup = true) }.getOrDefault("Review emergency settings") }
+        onPauseOrDispose { job.cancel() }
     }
     val setupDone by koinViewModel<com.heartline.phone.ui.model.OnboardingViewModel>().monitoringSetup.collectAsStateWithLifecycle()
     val next = { move(step + 1) }
@@ -198,7 +198,7 @@ fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
                         onSave = { profileVm.save(it, next) },
                     )
                 2 -> ConnectWatchScreen(link, watch::refresh, watch::openWatchApp, next)
-                3 -> MonitoringSetupRoute(onDone = next, onBack = back, revisit = (setupDone ?: 0) > 0)
+                3 -> if (setupDone == null) androidx.compose.material3.CircularProgressIndicator() else MonitoringSetupRoute(onDone = next, onBack = back, revisit = (setupDone ?: 0) > 0)
                 4 ->
                     Story(
                         Scene.CIRCLE,
@@ -254,7 +254,7 @@ fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
                             onFinished()
                         },
                     ) {
-                        SetupOverview(connected, current, notices, ready) { destination ->
+                        SetupOverview(connected, current, notices, false, readiness) { destination ->
                             when (destination) {
                                 4 -> ctx.startActivity(ctx.openHelp().setFlags(0))
                                 5 -> ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -320,7 +320,7 @@ internal fun ExploreHeartline(exit: () -> Unit) {
 }
 
 @Composable
-internal fun SetupOverview(connected: Boolean, current: com.heartline.shared.hr.MonitorSettings?, notices: Boolean, ready: Boolean, edit: (Int) -> Unit) {
+internal fun SetupOverview(connected: Boolean, current: com.heartline.shared.hr.MonitorSettings?, notices: Boolean, ready: Boolean, readiness: String? = null, edit: (Int) -> Unit) {
     val count = current?.run { listOf(heartActive, spo2Active, skinTempActive, stressActive).count { it } }
     val lines = listOf(
         "Watch" to if (connected) "Connected" else "Connect later",
@@ -330,7 +330,7 @@ internal fun SetupOverview(connected: Boolean, current: com.heartline.shared.hr.
             else -> "$count selected"
         },
         "Notifications" to if (notices) "Allowed" else "Off",
-        "Emergency" to if (ready) "Contacts configured" else "Not enabled",
+        "Emergency" to (readiness ?: if (ready) "Contacts configured" else "Not enabled"),
     )
     com.heartline.phone.ui.components.RoundedCard(contentPadding = 0.dp) {
         lines.forEachIndexed { index, (label, value) ->

@@ -47,7 +47,7 @@ fun TodayCard(onMeasure: (Metric) -> Unit, onRecord: (Metric, String) -> Unit, o
         remember(day) { records.observeRange(day.from, day.until) }.collectAsStateWithLifecycle(null).value
     } ?: return
     val settings = prefs ?: return
-    val latest = remember(rows) { rows.groupBy { it.entity.kind.metric }.mapValues { it.value.maxBy { row -> row.entity.startedAtMs } } }
+    val latest = remember(rows, day) { rows.filter { it.entity.startedAtMs in day.from until day.until }.groupBy { it.entity.kind.metric }.mapValues { it.value.maxBy { row -> row.entity.startedAtMs } } }
     TodayProgress(settings.dailyGoal.distinct(), latest.mapValues { it.value.summary }, settings.temperatureFahrenheit, onSetup) { metric ->
         val record = latest[metric]
         if (record != null) onRecord(metric, record.id) else onMeasure(metric)
