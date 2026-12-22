@@ -24,13 +24,13 @@ object HrBuckets {
     /** Round axis bounds: 10-bpm steps with a little headroom, at least 40 bpm tall. */
     fun axis(buckets: List<RangeBucket>): IntRange {
         if (buckets.isEmpty()) return 40..120
-        var lo = (buckets.minOf { it.min } - 5) / 10 * 10
-        var hi = ((buckets.maxOf { it.max } + 5 + 9) / 10) * 10
-        if (hi - lo < 40) {
-            val mid = (hi + lo) / 2
-            lo = mid - 20
-            hi = mid + 20
-        }
-        return lo.coerceAtLeast(20)..hi
+        val lo = ((buckets.minOf { it.min } - 5) / 10 * 10).coerceAtLeast(20)
+        val hi = (buckets.maxOf { it.max } + 5 + 9) / 10 * 10
+        if (hi - lo >= 40) return lo..hi
+
+        // Center on a tick, then shift the whole span up if it would cross the floor.
+        val mid = (lo + hi) / 2
+        val start = (mid / 10 * 10 - 20).coerceAtLeast(20)
+        return start..(start + 40)
     }
 }
