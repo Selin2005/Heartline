@@ -14,6 +14,7 @@ import com.heartline.shared.hr.MonitorSettings
 import com.heartline.shared.hr.VitalAlert
 import com.heartline.shared.profile.StressIndex
 import com.heartline.shared.stress.StressBaseline
+import com.heartline.shared.stress.StressDay
 import com.heartline.shared.stress.StressHistory
 import com.heartline.shared.stress.StressMonitor
 import com.heartline.shared.sync.Protocol
@@ -44,6 +45,31 @@ class StressTest {
             }
         }
         return h
+    }
+
+    @Test
+    fun baselineKeepsTheMedianAndSpreadOfJustTheEligibleWindows() {
+        val first = StressDay(day0 - StressBaseline.WINDOW_DAYS + 1, listOf(4f, 1f), listOf(80, 50))
+        val last = StressDay(day0, listOf(3f, 2f), listOf(70, 60))
+        val older = first.copy(day = first.day - 1)
+        val unusual = last.copy(day = day0 - 1, unusual = true)
+        val history = StressHistory(listOf(older, first, unusual, last))
+        // Even count: both middle values contribute, also for the absolute deviations.
+        val even = StressBaseline.Normal(2.5, 1.4826, 65.0, 1.4826 * 10, 4)
+        assertEquals(even, StressBaseline.normal(history, day0))
+        assertEquals(listOf(4f, 1f), first.awakeLn)
+        assertEquals(listOf(80, 50), first.awakeBpm)
+
+        val odd = history.with(StressDay(day0, listOf(3f), listOf(70)))
+        assertEquals(StressBaseline.Normal(3.0, 1.4826, 70.0, 1.4826 * 10, 3), StressBaseline.normal(odd, day0))
+    }
+
+    @Test
+    fun aSingleWindowUsesBothSpreadFloors() {
+        val day = StressDay(day0, listOf(3.5f), listOf(70))
+        val expected = StressBaseline.Normal(3.5, StressBaseline.MIN_LN_SD, 70.0, StressBaseline.MIN_BPM_SD, 1)
+        assertEquals(expected, StressBaseline.normal(StressHistory(listOf(day)), day0))
+        assertNull(StressBaseline.normal(StressHistory(), day0))
     }
 
     @Test
