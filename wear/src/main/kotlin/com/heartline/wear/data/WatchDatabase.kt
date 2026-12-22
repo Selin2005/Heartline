@@ -24,7 +24,7 @@ data class WatchRecordEntity(
     val metaJson: String,
     val startedAtMs: Long,
     val wavePath: String?,
-    val delivered: Boolean = false,
+    val delivered: Boolean = false
 )
 
 @Dao
@@ -54,7 +54,10 @@ interface WatchRecordDao {
      * Keeps the newest [keep] delivered records (only their summaries: waves are deleted once
      * delivered), enough for streaks and the user's usual ranges.
      */
-    @Query("DELETE FROM records WHERE delivered = 1 AND id NOT IN (SELECT id FROM records ORDER BY startedAtMs DESC LIMIT :keep)")
+    @Query(
+        "DELETE FROM records WHERE delivered = 1 AND id NOT IN " +
+            "(SELECT id FROM records WHERE delivered = 1 ORDER BY startedAtMs DESC, id LIMIT :keep)"
+    )
     suspend fun prune(keep: Int = 300)
 }
 
@@ -92,7 +95,7 @@ abstract class WatchDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `messages` (`id` TEXT NOT NULL, `path` TEXT NOT NULL, `payload` BLOB NOT NULL, " +
-                        "`createdAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                        "`createdAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`))"
                 )
             }
         }
