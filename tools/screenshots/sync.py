@@ -52,6 +52,7 @@ PHONE = [
         ("setup_summary", "Review monitoring"),
         ("setup_overview", "Review all settings"),
         ("emergency_circle", "Trusted contacts"),
+        ("access_review", "Permissions and access"),
         ("alert_compact", "Floating practice countdown"),
         ("alert_review", "Review an emergency countdown"),
         ("emergency_practice", "Practice cancellation"),

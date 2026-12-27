@@ -474,7 +474,18 @@ class PhoneScreenshotTest(private val theme: String) {
     }
 
     @Test fun emergencyCircle() = shot("emergency_circle") {
-        com.heartline.phone.ui.onboarding.Story(com.heartline.phone.ui.onboarding.Scene.CIRCLE, "Stay connected", "Choose trusted people to contact by SMS. Decide which details to include and practice cancelling an alert.", "Set up emergency contacts", {}, {})
+        com.heartline.phone.ui.onboarding.TrustedContactsStep("Off", {}, {})
+    }
+
+    @Test fun accessReview() = shot("access_review") {
+        com.heartline.phone.ui.onboarding.Story(com.heartline.phone.ui.onboarding.Scene.SHIELD,
+            "Permissions and access", "Choose what Heartline can use. Change these choices anytime in Settings.", "Continue", {}) {
+            com.heartline.phone.emergency.AccessCard(false, true, true, {}, {}, {}) {
+                com.heartline.phone.ui.components.TonalPillButton("Delivery, SIM and alert panel", {})
+                com.heartline.phone.ui.components.TonalPillButton("Review sensor access on watch", {})
+            }
+            com.heartline.phone.ui.components.TonalPillButton("Practice without sending SMS", {})
+        }
     }
 
     @Test fun emergencyPractice() = shot("emergency_practice") {

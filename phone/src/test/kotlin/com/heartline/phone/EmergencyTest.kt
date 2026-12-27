@@ -10,6 +10,45 @@ import org.junit.Test
 
 class EmergencyTest {
     @Test
+    fun emergencyBackAndLocationChoices() {
+        assertEquals(EmergencyPage.CONTACTS, EmergencyPage.CONTACT.parent)
+        assertEquals(EmergencyPage.PRACTICE, EmergencyPage.EXPLORE.parent)
+        for (page in EmergencyPage.entries) assertEquals(EmergencyPage.ROOT, page.parent.parent)
+        val p = Protection(contacts = listOf(Contact()), defaults = Fields(link = true))
+        assertTrue(p.locationSelected())
+        assertFalse(p.copy(contacts = listOf(Contact(active = false))).locationSelected())
+        assertFalse(p.copy(contacts = listOf(Contact(fields = Fields()))).locationSelected())
+    }
+
+    @Test
+    fun locationBalancesPrecisionAndAge() {
+        val gps = Point("1,2", 399000, 12)
+        val coarse = Point("3,4", 400000, 400)
+        assertEquals(gps, listOf(coarse, gps, gps.copy(at = 0), gps.copy(at = 400001)).bestFix(400000))
+        assertEquals(coarse, listOf(coarse, gps.copy(at = 100000)).bestFix(400000))
+        assertTrue(gps.copy(at = 400001).improves(coarse))
+        assertFalse(gps.copy(at = 400001, accuracy = 51).improves(coarse))
+        assertFalse(gps.improves(coarse))
+        assertNull(listOf(gps.copy(accuracy = 0)).bestFix(400000))
+    }
+
+    @Test
+    fun persianSosHasOneTimeAndPrivateLocationUpdate() {
+        val f = Fields(link = true, type = true, note = "private")
+        val a = Contact(persian = true)
+        val pt = Point("1,2", 0, 400)
+        val body = message(a, f, listOf(Signal(Trigger.SOS)), 0, point = pt, now = 120000)
+        assertEquals(1, Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}").findAll(body).count())
+        assertFalse("درخواست کمک" in body)
+        assertTrue(body.endsWith("ارسال دستی از طریق Heartline"))
+        assertTrue("دقت پایین" in body && "2 دقیقه پیش" in body)
+        val update = message(a, f, emptyList(), 0, "Alex", 21, pt, automatic = true, update = true)
+        assertFalse("private" in update || "Alex" in update)
+        assertTrue(update.endsWith("ارسال خودکار توسط Heartline"))
+        assertFalse(f.followUp)
+    }
+
+    @Test
     fun carrierErrorDetailStillCountsAsFailure() {
         val noService = carrierFailure(android.telephony.SmsManager.RESULT_ERROR_NO_SERVICE)
         val receipt = Receipt("alert", "first", 0, noService)
@@ -154,7 +193,7 @@ class EmergencyTest {
         val signals = listOf(Signal(Trigger.OXYGEN, "88%"))
         val hidden = message(a, fields, signals, 0, "Alex", 34, point)
         assertEquals(
-            "Heartline\nممکن است به کمک نیاز داشته باشم. لطفاً همین حالا تماس بگیرید.",
+            "ممکن است به کمک نیاز داشته باشم. لطفاً همین حالا تماس بگیرید.\nارسال دستی از طریق Heartline",
             hidden,
         )
         val visible = message(Contact(), fields, signals, 0, "Alex", 34, point)

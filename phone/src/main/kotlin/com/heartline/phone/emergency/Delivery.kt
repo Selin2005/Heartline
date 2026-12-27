@@ -30,6 +30,9 @@ import com.heartline.phone.di.APP_SCOPE
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.mp.KoinPlatform
@@ -83,7 +86,7 @@ internal fun Context.sms(sim: Int): SmsManager =
 internal fun Context.openHelp(history: Boolean = false) =
     Intent(this, EmergencyActivity::class.java)
         .putExtra("history", history)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        .apply { if (this@openHelp !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
 
 internal fun Context.command(
     action: String,
@@ -161,41 +164,41 @@ internal fun Context.notifyHelp(
 }
 
 @SuppressLint("MissingPermission")
-internal suspend fun Context.position(): Point? {
-    if (!allowed(Manifest.permission.ACCESS_COARSE_LOCATION)) return null
-    return runCatching {
-            val manager = getSystemService(LocationManager::class.java)
-            val providers = manager.getProviders(true)
-            val provider =
-                listOf("fused", LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
-                    .firstOrNull { it in providers }
-            val fresh =
-                provider?.let {
-                    withTimeoutOrNull(4500) {
-                        suspendCancellableCoroutine<android.location.Location?> { cont ->
-                            val cancel = android.os.CancellationSignal()
-                            cont.invokeOnCancellation { cancel.cancel() }
-                            LocationManagerCompat.getCurrentLocation(
-                                manager,
-                                it,
-                                cancel,
-                                { r -> r.run() },
-                            ) { loc ->
-                                cont.resume(loc)
-                            }
+internal suspend fun Context.position(): Point? = coroutineScope {
+    if (!allowed(Manifest.permission.ACCESS_COARSE_LOCATION)) return@coroutineScope null
+    val manager = getSystemService(LocationManager::class.java)
+    val enabled = runCatching { manager.getProviders(true) }.getOrDefault(emptyList())
+    val sources = listOf("gps", "fused", "network").filter { it in enabled }
+    val cached = enabled.mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+    val fresh = sources.map { provider ->
+        async {
+            try {
+                withTimeoutOrNull(4500L) {
+                    suspendCancellableCoroutine<android.location.Location?> { cont ->
+                        val cancel = android.os.CancellationSignal()
+                        cont.invokeOnCancellation { cancel.cancel() }
+                        LocationManagerCompat.getCurrentLocation(manager, provider, cancel, { it.run() }) {
+                            cont.resume(it)
                         }
                     }
                 }
-            (providers.mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() } +
-                    listOfNotNull(fresh))
-                .filter {
-                    (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) in
-                        0L..300000000000L && it.hasAccuracy() && it.accuracy <= 3000
-                }
-                .maxByOrNull { it.elapsedRealtimeNanos }
-                ?.let { Point("${it.latitude},${it.longitude}", it.time, it.accuracy.toInt()) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
         }
-        .getOrNull()
+    }.awaitAll().filterNotNull()
+    val elapsed = SystemClock.elapsedRealtimeNanos()
+    val now = System.currentTimeMillis()
+    if (!allowed(Manifest.permission.ACCESS_COARSE_LOCATION)) return@coroutineScope null
+    (cached + fresh).mapNotNull { loc ->
+        if (loc.latitude !in -90.0..90.0 || loc.longitude !in -180.0..180.0 ||
+            !loc.hasAccuracy() || !(loc.accuracy > 0 && loc.accuracy <= 3000) ||
+            loc.elapsedRealtimeNanos !in (elapsed - 300_000_000_000L).coerceAtLeast(1L)..elapsed) return@mapNotNull null
+        Point(loc.latitude.toString() + "," + loc.longitude, now - (elapsed - loc.elapsedRealtimeNanos) / 1_000_000,
+            kotlin.math.ceil(loc.accuracy).toInt())
+    }.bestFix(now)
 }
 
 class HelpReceiver : BroadcastReceiver() {

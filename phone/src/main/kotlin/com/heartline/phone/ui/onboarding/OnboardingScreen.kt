@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.heartline.phone.R
 import com.heartline.phone.emergency.EmergencyCenter
 import com.heartline.phone.emergency.openHelp
+import com.heartline.phone.emergency.reviewedAccess
 import com.heartline.phone.link.WatchLinkUi
 import com.heartline.phone.ui.components.PillButton
 import com.heartline.phone.ui.components.TonalPillButton
@@ -142,6 +143,15 @@ fun ConnectWatchScreen(
 }
 
 @Composable
+internal fun TrustedContactsStep(readiness: String, open: () -> Unit, next: () -> Unit) {
+    Story(Scene.CIRCLE, "Stay connected",
+        "Choose trusted people to contact by SMS. Decide which details to include.\n\nEmergency requests · $readiness",
+        "Continue", next) {
+        TonalPillButton("Emergency contacts", open)
+    }
+}
+
+@Composable
 fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
     val ctx = LocalContext.current
     val profileVm: ProfileViewModel = koinViewModel()
@@ -153,18 +163,12 @@ fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
     val center = remember { org.koin.mp.KoinPlatform.getKoin().get<EmergencyCenter>() }
     var readiness by remember { mutableStateOf("Checking…") }
     var notices by remember { mutableStateOf(false) }
-    val permission =
-        androidx.activity.compose.rememberLauncherForActivityResult(
-            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-        ) {
-            notices = it
-        }
     val scope = rememberCoroutineScope()
     val configure =
         androidx.activity.compose.rememberLauncherForActivityResult(
             androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
         ) {
-            move(5)
+            // Resume the same step. LifecycleResumeEffect refreshes readiness.
         }
     LifecycleResumeEffect(step) {
         if (step >= 2) watch.refresh()
@@ -189,8 +193,8 @@ fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
         return
     }
     Box(Modifier.fillMaxSize()) {
-        key(step) {
-            when (step) {
+        androidx.compose.animation.Crossfade(step, animationSpec = androidx.compose.animation.core.tween(if (com.heartline.phone.ui.theme.LocalReduceMotion.current) 0 else 180), label = "Setup") { shown ->
+            when (shown) {
                 1 ->
                     ProfileScreen(
                         setup = true,
@@ -199,42 +203,13 @@ fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
                     )
                 2 -> ConnectWatchScreen(link, watch::refresh, watch::openWatchApp, next)
                 3 -> if (setupDone == null) androidx.compose.material3.CircularProgressIndicator() else MonitoringSetupRoute(onDone = next, onBack = back, revisit = (setupDone ?: 0) > 0)
-                4 ->
-                    Story(
-                        Scene.CIRCLE,
-                        "Stay connected",
-                        "Choose trusted people to contact by SMS. Decide which details to include and practice cancelling an alert.",
-                        "Set up emergency contacts",
-                        { configure.launch(ctx.openHelp().setFlags(0)) },
-                        next,
-                    )
-                5 ->
-                    Story(Scene.SHIELD, "Health notifications",
-                        if (notices) "Notifications are allowed on this phone." else "Allow notifications to see health alerts and reminders on this phone.",
-                        if (notices) "Continue" else "Continue without notifications", next) {
-                        if (!notices)
-                            TonalPillButton(
-                                "Allow health notifications",
-                                {
-                                    if (android.os.Build.VERSION.SDK_INT >= 33)
-                                        permission.launch(
-                                            android.Manifest.permission.POST_NOTIFICATIONS
-                                        )
-                                    else
-                                        ctx.startActivity(
-                                            android.content
-                                                .Intent(
-                                                    android.provider.Settings
-                                                        .ACTION_APP_NOTIFICATION_SETTINGS
-                                                )
-                                                .putExtra(
-                                                    android.provider.Settings.EXTRA_APP_PACKAGE,
-                                                    ctx.packageName,
-                                                )
-                                        )
-                                },
-                            )
-                    }
+                4 -> TrustedContactsStep(readiness, { configure.launch(ctx.openHelp()) }, next)
+                5 -> Story(Scene.SHIELD, "Permissions and access",
+                    "Choose what Heartline can use. Change these choices anytime in Settings.",
+                    "Continue", next) {
+                    com.heartline.phone.emergency.AccessReview()
+                    TonalPillButton("Practice without sending SMS", { configure.launch(ctx.openHelp().putExtra("practice", true)) })
+                }
                 else ->
                     Story(
                         Scene.COMPLETE,
@@ -251,14 +226,14 @@ fun OnboardingFlow(step: Int, move: (Int) -> Unit, onFinished: () -> Unit) {
                                 .edit()
                                 .putBoolean("seen", true)
                                 .apply()
+                            ctx.reviewedAccess()
                             onFinished()
                         },
                     ) {
                         SetupOverview(connected, current, notices, false, readiness) { destination ->
                             when (destination) {
                                 4 -> ctx.startActivity(ctx.openHelp().setFlags(0))
-                                5 -> ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+                                5 -> move(5)
                                 else -> review = destination
                             }
                         }

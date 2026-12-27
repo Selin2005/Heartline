@@ -42,9 +42,9 @@ data class Episode(
     }
 
     fun isTest() = items().singleOrNull()?.kind == Trigger.TEST
-    fun canPrepare() = isTest() || items().let { signals ->
+    fun canPrepare() = origin != "Location update" && (isTest() || items().let { signals ->
         signals.isNotEmpty() && signals.none { it.kind == Trigger.SAFE || it.kind == Trigger.TEST }
-    }
+    })
 }
 
 @Entity(tableName = "emergency_delivery", primaryKeys = ["event", "person", "part"])

@@ -44,6 +44,8 @@ class EmergencyCenter(
     private val alarms
         get() = app.getSystemService(AlarmManager::class.java)
 
+    private var sampling: kotlinx.coroutines.Job? = null
+    private var refinement: kotlinx.coroutines.Job? = null
     private var fix: Pair<String, Point>? = null
 
     suspend fun config(): Protection = withContext(Dispatchers.IO) {
@@ -97,6 +99,7 @@ class EmergencyCenter(
                     dao.save(Vault.seal(p))
                     check(Vault.open(dao.directory()) == p)
                 }
+                refinement?.cancel()
                 HLog.i("Heartline/Emergency", "Contacts verified after save: active=${p.active.size}")
                 watch(if (p.ready) "guide|setup|on" else "guide|setup|off")
                 p
@@ -146,6 +149,8 @@ class EmergencyCenter(
         // The persisted transition disarms the receiver even if Android refuses cleanup.
         runCatching { alarms.cancel(app.command("expire", e.id)) }
         runCatching { app.getSystemService(NotificationManager::class.java).cancel(NOTICE) }
+        sampling?.cancel()
+        sampling = null
         fix = null
         HLog.i("Heartline/Emergency", "Countdown ended: $status")
         if (status != "Submitting") publish(e.copy(phase = status))
@@ -180,6 +185,7 @@ class EmergencyCenter(
 
     suspend fun erase(reset: Boolean) =
         lock.withLock {
+            refinement?.cancel()
             finishPractice()
             dao.pending()?.let { stop(it, "Cancelled") }
             app.getSystemService(NotificationManager::class.java).cancel(NOTICE)
@@ -246,6 +252,7 @@ class EmergencyCenter(
                     else -> try {
                         app.notifyHelp(e, "Emergency countdown", "Review or cancel the request", true)
                         schedule(e)
+                        sampleCountdown(e, p)
                     } catch (_: Exception) {
                         manualFallback(e, "alarm unavailable")
                     }
@@ -436,21 +443,38 @@ class EmergencyCenter(
                 true,
             )
             schedule(confirmed)
-            if (
-                p.backgroundLocation &&
-                    p.active.any { (it.fields ?: p.defaults).needsLocation } &&
-                    (Build.VERSION.SDK_INT < 29 ||
-                        app.allowed(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
-            ) {
-                scope.launch {
-                    val point = app.position() ?: return@launch
-                    lock.withLock { if (dao.pending()?.id == e.id) fix = e.id to point }
-                }
-            }
+            sampleCountdown(confirmed, p)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             manualFallback(e, "notification or alarm unavailable")
+        }
+    }
+
+    private fun backgroundAccess(p: Protection) = p.backgroundLocation &&
+        (Build.VERSION.SDK_INT < 29 || app.allowed(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+
+    internal suspend fun locate(): Point? = try {
+        app.position()
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        HLog.w("Heartline/Emergency", "Location unavailable")
+        null
+    }
+
+    private fun sampleCountdown(e: Episode, p: Protection) {
+        sampling?.cancel()
+        if (!backgroundAccess(p) || !p.locationSelected()) return
+        sampling = scope.launch(Dispatchers.IO) {
+            while (SystemClock.elapsedRealtime() < e.due && backgroundAccess(p)) {
+                val point = locate()
+                if (point != null) lock.withLock {
+                    if (dao.pending()?.id != e.id) return@launch
+                    fix = e.id to (listOfNotNull(fix?.second, point).bestFix(System.currentTimeMillis()) ?: point)
+                }
+                kotlinx.coroutines.delay(5000)
+            }
         }
     }
 
@@ -475,10 +499,12 @@ class EmergencyCenter(
                 }
                 ?.second
         stop(e, "Submitting")
-        deliver(e, p, p.active, point)
+        deliver(e, p, p.active, point, automatic = !early)
     }
 
-    suspend fun text(e: Episode, p: Protection, contact: Contact, point: Point?): String {
+    suspend fun text(e: Episode, p: Protection, contact: Contact, point: Point?, automatic: Boolean = false): String {
+        if (e.origin == "Location update") return message(contact, p.defaults, emptyList(), e.at,
+            point = point, automatic = true, update = true)
         val profile = if (e.isTest()) null else profiles.profile.first()
         return message(
             contact,
@@ -488,6 +514,7 @@ class EmergencyCenter(
             profile?.preferredName.orEmpty(),
             profile?.age(),
             point,
+            automatic,
         )
     }
 
@@ -531,6 +558,7 @@ class EmergencyCenter(
                     true
                 }
                 if (!inserted) return@withLock "Already requested"
+                if (signal == Trigger.SAFE || signal == Trigger.SOS) refinement?.cancel()
                 if (direct && signal == Trigger.SOS) {
                     finishPractice()
                     pending?.let { stop(it, "Replaced by SOS") }
@@ -544,7 +572,7 @@ class EmergencyCenter(
                 val canLocate = from == "Phone" || (p.backgroundLocation &&
                     (Build.VERSION.SDK_INT < 29 || app.allowed(Manifest.permission.ACCESS_BACKGROUND_LOCATION)))
                 val location = if (signal == Trigger.SOS && canLocate && people.any { (it.fields ?: p.defaults).needsLocation }) {
-                    point ?: app.position()
+                    point ?: locate()
                 } else null
                 deliver(e, p, people, location)
             }
@@ -556,6 +584,7 @@ class EmergencyCenter(
         p: Protection,
         people: List<Contact>,
         point: Point?,
+        automatic: Boolean = false,
     ): String {
         var count = 0
         val expected = people.map { Receipt(e.id, it.id, -1, "Unknown") }
@@ -568,7 +597,7 @@ class EmergencyCenter(
                     return@runCatching
                 }
                 val sms = app.sms(p.sim)
-                val body = text(e, p, person, point)
+                val body = text(e, p, person, point, automatic)
                 val parts = smsParts(body)
                 check(parts.size in 1..255)
                 HLog.i("Heartline/Emergency", "Prepared SMS parts=${parts.size}")
@@ -584,6 +613,7 @@ class EmergencyCenter(
                 if (!app.direct(p)) return@runCatching
                 if (e.origin == "Health alert" && (!app.automatic(p) || !authorized() ||
                         !validDeadline(e.boot, app.boot(), e.due - SystemClock.elapsedRealtime(), true))) return@runCatching
+                if (e.origin == "Location update" && (!canRefine(p) || SystemClock.elapsedRealtime() >= e.due)) return@runCatching
                 handingOff = true
                 sms.sendMultipartTextMessage(person.number, null, parts, sent, delivered)
                 count++
@@ -606,7 +636,51 @@ class EmergencyCenter(
                 "$count of ${people.size} submitted. Check individual results.",
             )
         }
+        if (point != null && count > 0 && e.canPrepare() && !e.isTest()) refine(e, p, people, point)
         return result
+    }
+
+    // Best effort only. Never persist coordinates or replay a refinement after process death.
+    private fun canRefine(p: Protection): Boolean {
+        if (!app.allowed(Manifest.permission.ACCESS_FINE_LOCATION)) return false
+        if (backgroundAccess(p)) return true
+        val state = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(state)
+        return state.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+
+    private fun refine(parent: Episode, p: Protection, people: List<Contact>, original: Point) {
+        refinement?.cancel()
+        val opted = people.filter { (it.fields ?: p.defaults).run { needsLocation && followUp } }
+        if (opted.isEmpty() || original.accuracy <= 2) return
+        val deadline = SystemClock.elapsedRealtime() + 60_000
+        refinement = scope.launch(Dispatchers.IO) {
+            try {
+                while (SystemClock.elapsedRealtime() < deadline && canRefine(p)) {
+                    kotlinx.coroutines.delay(3000)
+                    if (!canRefine(p) || SystemClock.elapsedRealtime() >= deadline) break
+                    val next = app.position()?.takeIf { it.improves(original) } ?: continue
+                    lock.withLock {
+                        if (!canRefine(p) || !app.direct(p) || !authorized() || config().revision != p.revision ||
+                            dao.event(parent.id)?.signals != parent.signals || dao.pending() != null) return@launch
+                        val receipts = dao.parts(parent.id).groupBy { it.person }
+                        val receivers = opted.filter { person ->
+                            combinedStatus(receipts[person.id].orEmpty()) in setOf("Sent", "Delivered")
+                        }
+                        if (receivers.isEmpty()) return@withLock
+                        if (SystemClock.elapsedRealtime() >= deadline) return@launch
+                        val update = parent.copy(id = "location-" + parent.id, at = System.currentTimeMillis(),
+                            origin = "Location update", signals = "[]", phase = "Submitting", due = deadline)
+                        if (dao.insert(update) != -1L) deliver(update, p, receivers, next, automatic = true)
+                        return@launch
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                HLog.w("Heartline/Emergency", "Optional location update unavailable")
+            }
+        }
     }
 
     suspend fun receipt(id: String, person: String, index: Int, state: String) = lock.withLock {

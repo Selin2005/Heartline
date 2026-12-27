@@ -86,6 +86,8 @@ import com.heartline.phone.qs.EcgQsTile
 import com.heartline.phone.qs.HeartlineQsTile
 import com.heartline.phone.qs.QuickTilePrefs
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import kotlinx.coroutines.launch
 import com.heartline.phone.emergency.openHelp
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -194,23 +196,30 @@ fun HeartlineApp(
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val session = koinInject<com.heartline.phone.measure.MeasureSessionManager>()
+    val linkScope = rememberCoroutineScope()
     LaunchedEffect(deepLink) {
         val link = EntryLinks.parse(deepLink ?: return@LaunchedEffect)
         val target = inboundRoute(link.route)
         if (navController.currentDestination?.route in listOf(Routes.MEASURE, Routes.BP_CALIBRATION) && session.state.value?.active == true) {
             onDeepLinkHandled()
-            snackbar.showSnackbar(context.getString(R.string.dash_resume))
+            linkScope.launch { snackbar.showSnackbar(context.getString(R.string.dash_resume)) }
             return@LaunchedEffect
         }
-        when {
-            tabs.any { it.route == target } -> navController.navigateTab(target)
-            // From a widget, Quick Settings or a notification the screen stands alone: Back returns
-            // to wherever the user was (the home screen), not to the app's home.
-            link.external && navController.currentDestination?.route == Routes.HOME -> navController.navigate(target) {
-                popUpTo(navController.graph.id) { inclusive = true }
-                launchSingleTop = true
+        try {
+            when {
+                navController.currentDestination?.route == target -> Unit
+                tabs.any { it.route == target } -> navController.navigateTab(target)
+                // From a widget, Quick Settings or a notification the screen stands alone: Back returns
+                // to wherever the user was (the home screen), not to the app's home.
+                link.external && navController.currentDestination?.route == Routes.HOME -> navController.navigate(target) {
+                    popUpTo(navController.graph.id) { inclusive = true }
+                    launchSingleTop = true
+                }
+                else -> navController.navigate(target) { launchSingleTop = true }
             }
-            else -> navController.navigate(target) { launchSingleTop = true }
+        } catch (_: IllegalArgumentException) {
+            com.heartline.datalayer.diag.HLog.w("Heartline/Navigation", "Rejected incoming destination")
+            linkScope.launch { snackbar.showSnackbar("Couldn’t open this screen. Try again from Home.") }
         }
         onDeepLinkHandled()
     }
@@ -243,7 +252,11 @@ fun HeartlineApp(
     val activity = LocalActivity.current
     // A screen opened on its own (from a widget…) has nothing under it: Back leaves the app.
     val standalone = backStack != null && navController.previousBackStackEntry == null && tabs.none { it.route == route }
-    val goBack: () -> Unit = { if (navController.previousBackStackEntry == null) activity?.finish() else navController.popBackStack() }
+    val goBack: () -> Unit = {
+        if (navController.currentBackStackEntry == backStack) {
+            if (navController.previousBackStackEntry == null) activity?.finish() else navController.popBackStack()
+        }
+    }
     val scope = rememberCoroutineScope()
     val sync: PhoneSyncEngine = koinInject()
     val settings: com.heartline.phone.data.SettingsRepository = koinInject()
@@ -323,7 +336,17 @@ fun HeartlineApp(
                 com.heartline.phone.ui.share.LocalPdfAssistants provides assistants.filter { sharing.attachPdf && it.acceptsPdf },
                 com.heartline.phone.ui.share.LocalSending provides shareVm.request?.destination?.packageName,
                 com.heartline.phone.ui.history.LocalGuidanceSettings provides settings, LocalOpenAppHome provides if (standalone) openHome else null) {
-            NavHost(navController, startDestination = Routes.HOME) {
+            val reduced = com.heartline.phone.ui.theme.LocalReduceMotion.current
+            NavHost(navController, startDestination = Routes.HOME,
+                enterTransition = {
+                    if (reduced) EnterTransition.None
+                    else if (tabs.any { it.route == targetState.destination.route }) fadeIn(tween(160))
+                    else slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(260)) { it / 4 } + fadeIn(tween(200))
+                },
+                exitTransition = { if (reduced) ExitTransition.None else fadeOut(tween(140)) },
+                popEnterTransition = { if (reduced) EnterTransition.None else fadeIn(tween(180)) },
+                popExitTransition = { if (reduced) ExitTransition.None else slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(220)) { it / 4 } + fadeOut(tween(180)) },
+            ) {
                 composable(Routes.HOME) {
                     val vm: HomeViewModel = koinViewModel()
                     val state by vm.state.collectAsStateWithLifecycle()
@@ -345,7 +368,7 @@ fun HeartlineApp(
                         onAlerts = { navController.navigate(Routes.ALERTS) },
                         today = {
                             TodayCard(onMeasure = measure, onRecord = showRecord, onSetup = { navController.navigate(Routes.SETTINGS) })
-                            NotificationOptIn { navController.navigate(Routes.NOTIFICATIONS) }
+                            com.heartline.phone.emergency.AccessReview(afterUpdate = true)
                             com.heartline.phone.emergency.ContactReminder()
                         },
                         versionMismatch = updatePrefs?.watchVersion?.takeIf { it != BuildConfig.VERSION_NAME }?.let { it to BuildConfig.VERSION_NAME },
@@ -868,9 +891,9 @@ private fun addQuickTiles(context: android.content.Context, tiles: List<Class<ou
 }
 
 private fun NavHostController.navigateTab(route: String) = navigate(route) {
-    popUpTo(graph.findStartDestination().id) { saveState = true }
+    popUpTo(graph.findStartDestination().id) { saveState = currentDestination?.route != Routes.SETTINGS }
     launchSingleTop = true
-    restoreState = true
+    restoreState = route != Routes.SETTINGS
 }
 
 @Composable
@@ -897,8 +920,11 @@ fun OneUiBottomBar(selectedRoute: String, onSelect: (String) -> Unit) {
 }
 
 internal fun inboundRoute(route: String): String = when {
+    route == PhoneRoutes.BP_CALIBRATION || route == Routes.BP_CALIBRATION -> Routes.BP_CALIBRATION
+    route == PhoneRoutes.DEV_MODE_HELP || route == Routes.DEV_MODE_HELP -> Routes.DEV_MODE_HELP
+    route == PhoneRoutes.PROFILE -> Routes.PROFILE
     route in setOf(
-        PhoneRoutes.PROFILE, PhoneRoutes.BP_CALIBRATION, PhoneRoutes.DEV_MODE_HELP, Routes.SETTINGS, Routes.UPDATES,
+        Routes.SETTINGS, Routes.UPDATES,
         PhoneNotifier.UPDATES_INSTALL_ROUTE, Routes.HEART_RATE, Routes.ECG, Routes.BLOOD_PRESSURE, Routes.POSTURAL,
         Routes.ALERTS, Routes.REPORTS, Routes.HISTORY,
     ) -> route
@@ -920,28 +946,4 @@ internal fun MissingRecord(onBack: () -> Unit) {
         title = stringResource(if (waiting) R.string.dash_loading else R.string.dash_missing),
         onBack = onBack,
     ) {}
-}
-
-@Composable
-private fun NotificationOptIn(openSettings: () -> Unit) {
-    val context = LocalContext.current
-    if (android.os.Build.VERSION.SDK_INT < 33) return
-    val prefs = remember { context.getSharedPreferences("notification_prompt", 0) }
-    var hidden by remember { mutableStateOf(prefs.getBoolean("asked", false)) }
-    val permission = android.Manifest.permission.POST_NOTIFICATIONS
-    val request = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-    ) { granted -> if (!granted) openSettings() }
-    fun dismiss() {
-        prefs.edit().putBoolean("asked", true).apply()
-        hidden = true
-    }
-    if (!hidden && context.checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-        com.heartline.phone.ui.components.RoundedCard(Modifier.padding(horizontal = androidx.compose.ui.unit.Dp(16f))) {
-            com.heartline.phone.ui.components.CardTitle(stringResource(R.string.dash_alerts_prompt))
-            Text(stringResource(R.string.dash_alerts_reason), color = HeartlineTheme.colors.onSurfaceVariant)
-            com.heartline.phone.ui.components.LinkButton(stringResource(R.string.dash_allow), { dismiss(); request.launch(permission) })
-            com.heartline.phone.ui.components.LinkButton(stringResource(R.string.dash_later), { dismiss() })
-        }
-    }
 }

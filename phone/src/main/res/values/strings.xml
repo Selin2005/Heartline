@@ -1093,4 +1093,5 @@
     <string name="help_history">Emergency alerts</string>
     <string name="measure_link_unavailable">Watch connection unavailable</string>
     <string name="measure_link_help">Run diagnostics in Settings → Watch connection and check Google Play services. You can still measure on your watch.</string>
+    <string name="access_review">Permissions and access</string>
 </resources>

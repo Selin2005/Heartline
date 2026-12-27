@@ -251,6 +251,7 @@ fun SettingsScreen(
                     SettingsMenu(watchConnected, updatesSubtitle ?: buildLabel(versionName), onProfile, emergencyStatus) { page = it }
                 }
             }
+            SettingsPage.ACCESS -> item { com.heartline.phone.emergency.AccessReview() }
             SettingsPage.DEVICES -> {
                 item {
                     com.heartline.phone.ui.onboarding.Illustration(com.heartline.phone.ui.onboarding.Scene.DEVICES, 108)

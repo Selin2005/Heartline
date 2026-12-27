@@ -197,7 +197,7 @@ fun MonitoringSetupFlow(
     } else {
         onBack
     }
-    BackHandler(enabled = step > 0) { back?.invoke() }
+    BackHandler(enabled = step > 0 && back != null) { back?.invoke() }
     when (Step.entries[step]) {
         Step.MONITORING -> MonitoringPage(monitoring, back) { on ->
             monitoring = on

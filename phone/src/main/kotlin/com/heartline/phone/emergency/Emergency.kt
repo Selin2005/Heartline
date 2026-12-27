@@ -33,6 +33,7 @@ data class Fields(
     val location: Boolean = false,
     val link: Boolean = false,
     val note: String = "",
+    val followUp: Boolean = false,
 ) {
     val needsLocation
         get() = location || link
@@ -93,6 +94,13 @@ fun HealthAlert.signal(now: Long): Signal? {
 
 data class Point(val coordinates: String, val at: Long, val accuracy: Int)
 
+// Allow for movement since capture. Discard old fixes even when GPS reported low uncertainty.
+internal fun List<Point>.bestFix(now: Long) = filter { now - it.at in 0L..300_000L && it.accuracy in 1..3000 }
+    .minByOrNull { it.accuracy + (now - it.at) / 500.0 }
+
+internal fun Point.improves(previous: Point) =
+    at > previous.at && accuracy in 1..50 && accuracy * 2 < previous.accuracy
+
 fun message(
     contact: Contact,
     defaults: Fields,
@@ -101,6 +109,9 @@ fun message(
     name: String = "",
     age: Int? = null,
     point: Point? = null,
+    automatic: Boolean = false,
+    update: Boolean = false,
+    now: Long = System.currentTimeMillis(),
 ): String {
     val f = contact.fields ?: defaults
     fun t(en: String, fa: String) = if (contact.persian) fa else en
@@ -108,57 +119,73 @@ fun message(
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm XXX")
             .withZone(ZoneId.systemDefault())
             .format(Instant.ofEpochMilli(ms))
-    val kind = signals.first().kind
+    val kind = if (update) Trigger.SOS else signals.first().kind
     return buildList {
-            add("Heartline")
-            if (kind == Trigger.TEST) {
-                add(t("TEST ONLY. No help needed.", "فقط آزمایش است. نیازی به کمک نیست."))
-                return@buildList
-            }
-            if (f.name && name.isNotBlank()) add(name)
-            if (kind == Trigger.SAFE) {
+            val footer = if (automatic) t("Sent automatically by Heartline", "ارسال خودکار توسط Heartline")
+                else t("Sent manually via Heartline", "ارسال دستی از طریق Heartline")
+            if (!update) {
+                if (kind == Trigger.TEST) {
+                    add(t("TEST ONLY. No help needed.", "فقط آزمایش است. نیازی به کمک نیست."))
+                    add(footer)
+                    return@buildList
+                }
+                if (f.name && name.isNotBlank()) add(t("This is $name.", "من $name هستم."))
+                if (kind == Trigger.SAFE) {
+                    add(
+                        t(
+                            "I'm okay now. Thank you for checking in.",
+                            "حالم خوب است. ممنون که پیگیر بودید.",
+                        )
+                    )
+                    add(footer)
+                    return@buildList
+                }
                 add(
                     t(
-                        "I'm okay now. Thank you for checking in.",
-                        "حالم خوب است. ممنون که پیگیر بودید.",
+                        "I may need help. Please call me now.",
+                        "ممکن است به کمک نیاز داشته باشم. لطفاً همین حالا تماس بگیرید.",
                     )
                 )
-                return@buildList
-            }
-            add(
-                t(
-                    "I may need help. Please call me now.",
-                    "ممکن است به کمک نیاز داشته باشم. لطفاً همین حالا تماس بگیرید.",
-                )
-            )
-            if (f.age && age != null) add(t("Age $age", "سن $age"))
-            if (f.time) add(date(at))
-            for (s in signals) {
-                if (f.type) add(t(s.kind.label, s.kind.fa))
-                if (f.value && s.value.isNotBlank()) {
-                    add(
-                        if (s.kind == Trigger.PRESSURE) t("Estimated ", "تخمینی ") + s.value
-                        else s.value
-                    )
+                if (f.age && age != null) add(t("Age $age", "سن $age"))
+                if (f.time) add(t("Alert time: ", "زمان هشدار: ") + date(at))
+                for (s in signals) {
+                    if (s.kind == Trigger.SOS) continue
+                    if (f.type) add(t("Alert: ", "هشدار: ") + t(s.kind.label, s.kind.fa))
+                    if (f.value && s.value.isNotBlank()) {
+                        add(
+                            if (s.kind == Trigger.PRESSURE) t("Estimated ", "تخمینی ") + s.value
+                            else t("Reading: ", "مقدار ثبت‌شده: ") + s.value
+                        )
+                    }
+                    if (f.assessment && s.kind != Trigger.SOS) {
+                        add(
+                            when (s.kind) {
+                                Trigger.PRESSURE ->
+                                    t("Confirm with an arm cuff.", "با فشارسنج بازویی بررسی شود.")
+                                Trigger.OXYGEN ->
+                                    t("Low after repeat checks.", "پس از بررسی مجدد پایین بود.")
+                                else -> t("Outside the heart rate limit.", "خارج از محدودهٔ ضربان قلب.")
+                            }
+                        )
+                    }
                 }
-                if (f.assessment && s.kind != Trigger.SOS) {
-                    add(
-                        when (s.kind) {
-                            Trigger.PRESSURE ->
-                                t("Confirm with an arm cuff.", "با فشارسنج بازویی بررسی شود.")
-                            Trigger.OXYGEN ->
-                                t("Low after repeat checks.", "پس از بررسی مجدد پایین بود.")
-                            else -> t("Outside the heart rate limit.", "خارج از محدودهٔ ضربان قلب.")
-                        }
-                    )
-                }
-            }
+            } else add(t("More precise location for my previous alert", "موقعیت دقیق‌تر برای هشدار قبلی من"))
             if (point != null && f.needsLocation) {
-                add("${date(point.at)} ±${point.accuracy} m")
+                val minutes = (now - point.at) / 60000
+                val label = when {
+                    point.accuracy <= 20 -> t("Location", "موقعیت")
+                    point.accuracy <= 50 -> t("Estimated location", "موقعیت تخمینی")
+                    point.accuracy <= 150 -> t("Approximate location", "موقعیت تقریبی")
+                    point.accuracy <= 500 -> t("Low accuracy", "دقت پایین")
+                    else -> t("Very rough location", "موقعیت بسیار تقریبی")
+                }
+                add(label + " ±" + point.accuracy + t(" m", " متر") +
+                    if (minutes > 0) t(" ($minutes min ago)", " ($minutes دقیقه پیش)") else "")
                 if (f.location) add(point.coordinates)
                 if (f.link) add("https://maps.google.com/?q=${point.coordinates}")
             }
-            if (f.note.isNotBlank()) add(f.note)
+            if (!update && f.note.isNotBlank()) add(f.note)
+            add(footer)
         }
         .joinToString("\n")
 }
