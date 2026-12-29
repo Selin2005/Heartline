@@ -54,7 +54,7 @@ class UpdaterTest {
     private val repository = UpdateRepository(context, "1.2.0")
     private val source = FakeSource()
 
-    private fun updater(installed: String = "1.2.0") = Updater(context, source, repository, installed, enabled = true)
+    private fun updater(installed: String = "1.2.0") = Updater(context, source, repository, installed, enabled = true, packageVerifier = {})
 
     @Before
     fun reset() = runBlocking {
@@ -134,5 +134,29 @@ class UpdaterTest {
         updater("1.3.0").cleanUp()
         assertNull(repository.current().ready)
         assertFalse(dir.exists())
+    }
+
+    @Test
+    fun rejectInvalidPackagesBeforeReadyAndOnCacheReuse() = runBlocking {
+        val reject = Updater(context, source, repository, "1.2.0", true, packageVerifier = { throw Updater.InvalidPackage("signature") })
+        assertTrue(runCatching { reject.download("1.3.0", apk, sums) }.exceptionOrNull() is Updater.InvalidPackage)
+        assertNull(repository.current().ready)
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+        val file = updater().download("1.3.0", apk, sums)
+        val part = File(dir, apk.name + ".part").apply { writeText("partial") }
+        assertNull(reject.readyFile())
+        assertNull(repository.current().ready)
+        assertFalse(file.exists() || part.exists())
+    }
+
+    @Test
+    fun rejectInvalidNameAndUnreadableArchive() = runBlocking {
+        val real = Updater(context, source, repository, "1.2.0", true)
+        for (name in listOf("../x.apk", "/x.apk", "..", "")) {
+            assertTrue(runCatching { real.download("1", apk.copy(name = name), sums) }.exceptionOrNull() is Updater.InvalidPackage)
+        }
+        assertEquals(0, source.downloads)
+        assertTrue(runCatching { real.download("1", apk, sums) }.exceptionOrNull() is Updater.InvalidPackage)
+        assertNull(repository.current().ready)
     }
 }

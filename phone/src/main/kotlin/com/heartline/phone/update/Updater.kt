@@ -8,6 +8,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import android.provider.Settings
 import com.heartline.shared.update.AppVersion
@@ -30,6 +33,7 @@ class Updater(
     private val repository: UpdateRepository,
     private val installedVersion: String,
     val enabled: Boolean,
+    private val packageVerifier: ((File) -> Unit)? = null,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     sealed interface Check {
@@ -77,27 +81,28 @@ class Updater(
      * - other versions' files are deleted.
      * The finished file is verified against [sums] and recorded as ready ([UpdateRepository.Ready]).
      */
-    suspend fun download(version: String, apk: GitHubAsset, sums: GitHubAsset, onProgress: (Long, Long) -> Unit = { _, _ -> }): File {
+    suspend fun download(version: String, apk: GitHubAsset, sums: GitHubAsset, onProgress: (Long, Long) -> Unit = { _, _ -> }): File = withContext(Dispatchers.IO) {
         readyFile(version)?.let { file ->
             HLog.i(TAG, "$version already downloaded and verified: no download")
-            return file
+            return@withContext file
         }
-        val expected = Releases.parseChecksums(source.text(sums.url))[apk.name] ?: throw IOException("No checksum for ${apk.name}")
+        val name = safeName(apk.name) ?: throw InvalidPackage("Invalid APK name")
+        val expected = Releases.parseChecksums(source.text(sums.url))[name] ?: throw IOException("No checksum for $name")
         val dir = dir()
-        val part = File(dir, "${apk.name}.part")
+        val part = File(dir, "$name.part")
         dir.listFiles()?.filter { it != part }?.forEach { it.deleteRecursively() }
         repository.clearReady()
         val actual = source.download(apk.url, part, onProgress)
         if (!actual.equals(expected, ignoreCase = true)) {
             part.delete()
-            HLog.w(TAG, "${apk.name}: checksum mismatch, deleted")
             throw ChecksumMismatch()
         }
-        val file = File(dir, apk.name)
+        val file = File(dir, name)
         if (!part.renameTo(file)) throw IOException("Couldn't keep the download")
+        verifyOrDiscard(file)
         repository.setReady(UpdateRepository.Ready(version, file.name, expected.lowercase()))
         HLog.i(TAG, "downloaded and verified ${apk.name}: ready to install")
-        return file
+        file
     }
 
     /**
@@ -107,12 +112,66 @@ class Updater(
     suspend fun readyFile(version: String? = null): File? = withContext(Dispatchers.IO) {
         val ready = repository.current().ready ?: return@withContext null
         if (version != null && ready.version != version) return@withContext null
-        val file = File(dir(), ready.file)
-        if (file.isFile && ReleaseSource.sha256(file).equals(ready.sha256, ignoreCase = true)) return@withContext file
-        HLog.w(TAG, "ready update ${ready.version} is missing or damaged: downloading again")
-        file.delete()
+        val file = safeName(ready.file)?.let { File(dir(), it) }
+        if (file != null && file.isFile && ReleaseSource.sha256(file).equals(ready.sha256, ignoreCase = true)) {
+            try {
+                verifyOrDiscard(file)
+                return@withContext file
+            } catch (_: InvalidPackage) {
+                return@withContext null
+            }
+        }
+        file?.delete()
         repository.clearReady()
         null
+    }
+
+    private fun safeName(name: String): String? = name.takeIf {
+        it.endsWith(".apk", ignoreCase = true) && File(it).name == it && '\\' !in it && '\u0000' !in it
+    }
+
+    class InvalidPackage(message: String) : IOException(message)
+
+    private suspend fun verifyOrDiscard(file: File) {
+        try {
+            val verifier = packageVerifier
+            if (verifier == null) verifyApkMatchesApp(file) else verifier(file)
+        } catch (e: InvalidPackage) {
+            file.delete()
+            File(file.parentFile, file.name + ".part").delete()
+            repository.clearReady()
+            throw e
+        }
+    }
+
+    private fun verifyApkMatchesApp(apk: File) {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        val archive = pm.getPackageArchiveInfo(apk.absolutePath, flags)
+            ?: throw InvalidPackage("Unreadable update package")
+        if (archive.packageName != context.packageName) {
+            throw InvalidPackage("Package name mismatch: ${archive.packageName}")
+        }
+        val installed = pm.getPackageInfo(context.packageName, flags)
+        val archiveSigs = signingBytes(archive)
+        val installedSigs = signingBytes(installed)
+        if (archiveSigs.isEmpty() || archiveSigs != installedSigs) {
+            throw InvalidPackage("Signing certificate mismatch for update package")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signingBytes(info: PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners
+        } else {
+            info.signatures
+        }
+        return signatures.orEmpty().map { it.toCharsString() }.toSet()
     }
 
     /** Called on every start: once the ready update (or a newer one) is installed, its file is deleted. */
@@ -142,20 +201,26 @@ class Updater(
 
     /** Hands the verified APK to the system installer, which asks the user to confirm. */
     suspend fun install(apk: File) = withContext(Dispatchers.IO) {
+        if (readyFile() != apk) throw InvalidPackage("Update is no longer verified")
         HLog.i(TAG, "installing ${apk.name}")
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
         }
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            session.openWrite("heartline.apk", 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("heartline.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                val intent = Intent(context, InstallResultReceiver::class.java)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                session.commit(PendingIntent.getBroadcast(context, id, intent, flags).intentSender)
             }
-            val intent = Intent(context, InstallResultReceiver::class.java)
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-            session.commit(PendingIntent.getBroadcast(context, id, intent, flags).intentSender)
+        } catch (failure: Throwable) {
+            runCatching { installer.abandonSession(id) }
+            throw failure
         }
     }
 

@@ -65,7 +65,7 @@ class UpdateDownloadWorkerTest {
         startKoin {
             modules(
                 module {
-                    single { Updater(context, source, repository, "1.2.0", enabled = true) }
+                    single { Updater(context, source, repository, "1.2.0", enabled = true, packageVerifier = {}) }
                     single { PhoneNotifier(context) }
                 },
             )

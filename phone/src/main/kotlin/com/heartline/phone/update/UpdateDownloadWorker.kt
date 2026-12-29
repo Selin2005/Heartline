@@ -71,6 +71,8 @@ class UpdateDownloadWorker(context: Context, params: WorkerParameters) :
                     reporter.cancel()
                 }
             }
+        } catch (e: Updater.InvalidPackage) {
+            return failed(version, e)
         } catch (e: Updater.ChecksumMismatch) {
             return failed(version, e)
         } catch (e: IOException) {
@@ -78,7 +80,11 @@ class UpdateDownloadWorker(context: Context, params: WorkerParameters) :
             HLog.w(TAG, "download $version stopped at ${done.get()} of ${total.get()} bytes; continuing when connected", e)
             return Result.retry()
         }
-        handOver(version, file)
+        try {
+            handOver(version, file)
+        } catch (e: Updater.InvalidPackage) {
+            return failed(version, e)
+        }
         return Result.success(workDataOf(KEY_VERSION to version))
     }
 
@@ -87,6 +93,7 @@ class UpdateDownloadWorker(context: Context, params: WorkerParameters) :
         if (AppForeground.now()) {
             HLog.i(TAG, "$version ready: Heartline is on screen, installing")
             runCatching { updater.install(file) }.onFailure {
+                if (it is Updater.InvalidPackage || it is kotlinx.coroutines.CancellationException) throw it
                 HLog.w(TAG, "install of $version failed to start", it)
                 notifier.updateReady(version)
             }
