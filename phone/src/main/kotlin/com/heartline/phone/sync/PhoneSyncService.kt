@@ -32,14 +32,26 @@ class PhoneSyncService : WearableListenerService() {
             return
         }
         val envelope = Envelope(event.path, event.data)
-        scope.launch {
+        receive {
             transport.deliver(envelope)
             if (envelope.path != "/hl/v1/link/pong") engine.handle(envelope)
         }
     }
 
-    override fun onChannelOpened(channel: ChannelClient.Channel) {
+    private fun receive(block: suspend () -> Unit) {
         scope.launch {
+            try {
+                block()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                com.heartline.datalayer.diag.HLog.w("Heartline/Sync", "Receive failed", error)
+            }
+        }
+    }
+
+    override fun onChannelOpened(channel: ChannelClient.Channel) {
+        receive {
             if (channel.path.startsWith(Protocol.LOGS_SEGMENT_PREFIX)) {
                 // A segment of the watch's log: streamed into a file, not read into memory.
                 val requestId = channel.path.removePrefix(Protocol.LOGS_SEGMENT_PREFIX)

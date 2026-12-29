@@ -383,4 +383,13 @@ class HeartRepositoryTest {
         val later = now + 20 * day
         assertEquals(com.heartline.shared.pots.PosturalStatus.EASING, com.heartline.phone.ui.model.PosturalSummaries.banner(events, now, later, zone)?.status)
     }
+
+    @Test
+    fun largeAndRepeatedBatchesPreserveEveryMinute() = runBlocking {
+        for (size in listOf(0, 1, 499, 500, 501, 999, 1000, 1501)) {
+            val rows = List(size) { HrMinute(it * 60_000L, 70, 66, 74, null, activity = HrContext.REST) }
+            repo.saveBatch(HrBatch("p", rows + rows.take(1)))
+            assertEquals(rows.map { it.minuteStartMs }.toSet(), repo.minutes(0, Long.MAX_VALUE).first().map { it.minuteStartMs }.toSet())
+        }
+    }
 }

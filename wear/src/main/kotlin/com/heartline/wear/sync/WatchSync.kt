@@ -72,13 +72,25 @@ class WatchSyncService : WearableListenerService() {
             return
         }
         val envelope = Envelope(event.path, event.data)
-        scope.launch {
+        receive {
             transport.deliver(envelope)
             engine.handle(envelope)
         }
     }
 
+    private fun receive(block: suspend () -> Unit) {
+        scope.launch {
+            try {
+                block()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                com.heartline.datalayer.diag.HLog.w("Heartline/Sync", "Receive failed", error)
+            }
+        }
+    }
+
     override fun onChannelOpened(channel: ChannelClient.Channel) {
-        scope.launch { engine.handle(Envelope(channel.path, transport.readChannel(channel))) }
+        receive { engine.handle(Envelope(channel.path, transport.readChannel(channel))) }
     }
 }

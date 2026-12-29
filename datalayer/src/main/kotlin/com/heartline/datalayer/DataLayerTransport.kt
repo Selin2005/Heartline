@@ -163,6 +163,7 @@ class DataLayerTransport(context: Context, private val peerCapability: String, p
             lastPeers = text
             found
         } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
             unavailable(error)
             emptySet()
         }
@@ -174,6 +175,7 @@ class DataLayerTransport(context: Context, private val peerCapability: String, p
         kotlinx.coroutines.withTimeoutOrNull(8000L) { nodes.connectedNodes.await() }
             ?: throw java.util.concurrent.TimeoutException()
     } catch (error: Exception) {
+        if (error is kotlinx.coroutines.CancellationException) throw error
         unavailable(error)
         emptyList()
     }
@@ -245,42 +247,33 @@ class DataLayerTransport(context: Context, private val peerCapability: String, p
                     channels.getOutputStream(channel).await().use { it.write(data) }
                 }
             } finally {
-                channels.close(channel)
+                closeChannel(channel)
             }
         }.onSuccess { HLog.i(TAG, "streamed $path (${data.size} B)") }
-            .onFailure { HLog.w(TAG, "channel $path failed", it) }
+            .onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                HLog.w(TAG, "channel $path failed", it)
+            }
             .isSuccess
     }
 
     /** Streams [input] on a channel without holding it in memory (the watch's log segments). */
-    override suspend fun sendStream(path: String, input: InputStream): Boolean {
-        val found = lookup(routine = true) ?: return false.also { input.close() }
-        val node = found.firstOrNull() ?: return false.also {
-            input.close()
-            HLog.w(TAG, "sendStream $path: no peer${nextLookup()}")
-        }
-        var sent = 0L
-        return runCatching {
+    override suspend fun sendStream(path: String, input: InputStream): Boolean = input.use { from ->
+        val node = lookup(routine = true)?.firstOrNull() ?: return false
+        runCatching {
             val channel = channels.openChannel(node.id, path).await()
             try {
                 withContext(Dispatchers.IO) {
-                    input.use { from ->
-                        channels.getOutputStream(channel).await().use { out ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                val n = from.read(buffer)
-                                if (n < 0) break
-                                out.write(buffer, 0, n)
-                                sent += n
-                            }
-                        }
-                    }
+                    channels.getOutputStream(channel).await().use { from.copyTo(it, 64 * 1024) }
                 }
             } finally {
-                channels.close(channel)
+                closeChannel(channel)
             }
-        }.onSuccess { HLog.i(TAG, "streamed $path ($sent B)") }
-            .onFailure { HLog.w(TAG, "stream $path failed after $sent B", it) }
+        }.onSuccess { HLog.i(TAG, "streamed $path ($it B)") }
+            .onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                HLog.w(TAG, "stream $path failed", it)
+            }
             .isSuccess
     }
 
@@ -288,23 +281,27 @@ class DataLayerTransport(context: Context, private val peerCapability: String, p
      * Hands an inbound channel's stream to [read] (called from WearableListenerService
      * .onChannelOpened for large transfers that shouldn't be held in memory), then closes it.
      */
-    suspend fun readChannelStream(channel: ChannelClient.Channel, read: suspend (InputStream) -> Unit) {
-        if (retry.reason == null) backoff?.reset()
-        try {
-            val input = channels.getInputStream(channel).await()
-            HLog.i(TAG, "receiving stream ${channel.path}")
-            read(input)
-        } finally {
-            channels.close(channel)
-        }
-    }
+    suspend fun readChannelStream(channel: ChannelClient.Channel, read: suspend (InputStream) -> Unit) =
+        consume(channel, read)
 
-    /** Reads a whole inbound channel (called from WearableListenerService.onChannelOpened). */
-    suspend fun readChannel(channel: ChannelClient.Channel): ByteArray = withContext(Dispatchers.IO) {
-        if (retry.reason == null) backoff?.reset()
-        channels.getInputStream(channel).await().use { it.readBytes() }.also {
-            channels.close(channel)
-            HLog.i(TAG, "received stream ${channel.path} (${it.size} B)")
+    suspend fun readChannel(channel: ChannelClient.Channel): ByteArray =
+        consume(channel) { it.readBytes() }
+
+    private suspend fun <T> consume(channel: ChannelClient.Channel, read: suspend (InputStream) -> T): T =
+        try {
+            withContext(Dispatchers.IO) {
+                if (retry.reason == null) backoff?.reset()
+                channels.getInputStream(channel).await().use { read(it) }
+            }
+        } finally {
+            closeChannel(channel)
+        }
+
+    private fun closeChannel(channel: ChannelClient.Channel) {
+        try {
+            channels.close(channel).addOnFailureListener { HLog.w(TAG, "Channel close failed", it) }
+        } catch (error: Exception) {
+            HLog.w(TAG, "Channel close failed", error)
         }
     }
 
