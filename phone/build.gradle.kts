@@ -132,6 +132,7 @@ dependencies {
     // On-device PPG encoder (PaPaGei) for the personal blood-pressure model.
     implementation(libs.onnxruntime.android)
     implementation(project(":datalayer"))
+    implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation(project(":bubbles"))
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)

@@ -116,7 +116,7 @@ private fun Entry(title: String, value: String, update: (String) -> Unit) {
 }
 
 @Composable
-private fun FieldsEditor(f: Fields, persian: Boolean, change: (Fields) -> Unit) {
+private fun FieldsEditor(f: Fields, persian: Boolean, recipient: String = "", change: (Fields) -> Unit) {
     val context = LocalContext.current
     val grant =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
@@ -132,6 +132,19 @@ private fun FieldsEditor(f: Fields, persian: Boolean, change: (Fields) -> Unit) 
         change(if (next.needsLocation) next else next.copy(followUp = false))
     }
     Panel {
+        Heading("Message format")
+        SmsStyle.entries.forEach { style ->
+            Row(Modifier.fillMaxWidth().clickable { change(f.copy(style = style)) },
+                verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(style == f.style, { change(f.copy(style = style)) })
+                Text(style.name)
+            }
+        }
+        Text(when (f.style) {
+            SmsStyle.Essential -> "Name, call request and location only, if selected. Other choices are saved."
+            SmsStyle.Standard -> "Include selected details and your personal note."
+            SmsStyle.Detailed -> "Also explain when to contact local emergency services."
+        })
         Heading("What can this person see?")
         Text("Selected details may reveal health information. SMS is not end-to-end encrypted.")
         Option("Preferred name", f.name) { change(f.copy(name = it)) }
@@ -140,28 +153,43 @@ private fun FieldsEditor(f: Fields, persian: Boolean, change: (Fields) -> Unit) 
         Option("Alert type", f.type) { change(f.copy(type = it)) }
         Option("Measurement value", f.value) { change(f.copy(value = it)) }
         Option("Heartline assessment", f.assessment) { change(f.copy(assessment = it)) }
-        Text("Location is requested only for help. If unavailable, the message goes without it.")
+        Text("If no reliable position is available, help can still be requested without a map pin.")
         Option("Coordinates", f.location) { location(f.copy(location = it)) }
         Option("Map link", f.link) { location(f.copy(link = it)) }
         if (BuildConfig.DIRECT_SMS && f.needsLocation)
-            Option("Send one more SMS if accuracy improves within 60 seconds (direct SMS only)", f.followUp) {
+            Option("Send one location update within 60 seconds if a missing or more accurate fix becomes available. Extra SMS charges may apply.", f.followUp) {
                 change(f.copy(followUp = it))
             }
         Entry("Personal note (optional)", f.note) { change(f.copy(note = it)) }
     }
     Panel {
-        Heading("Sample message")
-        val sample =
-            message(
-                Contact(persian = persian),
-                f,
-                listOf(Signal(Trigger.HIGH, "142 bpm")),
-                System.currentTimeMillis(),
-                "Alex",
-                32,
-                Point("0.0,0.0", System.currentTimeMillis(), 50),
-                automatic = true,
-            )
+        var previewFa by rememberSaveable(persian) { mutableStateOf(persian) }
+        Heading("Preview · " + if (previewFa) "فارسی" else "English")
+        if (recipient.isNotBlank()) Text("For $recipient")
+        else TextButton({ previewFa = !previewFa }) { Text(if (previewFa) "Preview in English" else "پیش‌نمایش فارسی") }
+        var selection by rememberSaveable { mutableIntStateOf(0) }
+        val choices = Trigger.entries.map { it.label } + "Improved location"
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            TonalPillButton(choices[selection], { menu = true })
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                choices.forEachIndexed { index, title ->
+                    DropdownMenuItem(text = { Text(title) }, onClick = { selection = index; menu = false })
+                }
+            }
+        }
+        val kind = Trigger.entries.getOrNull(selection)
+        val value = when (kind) {
+            Trigger.HIGH -> "142 bpm"
+            Trigger.LOW -> "42 bpm"
+            Trigger.OXYGEN -> "88%"
+            Trigger.PRESSURE -> "185/115 mmHg"
+            else -> ""
+        }
+        val sample = message(Contact(persian = previewFa), f, listOf(Signal(kind ?: Trigger.SOS, value)),
+            System.currentTimeMillis(), "Alex", 32, Point("0.0,0.0", System.currentTimeMillis(), 12),
+            automatic = kind == null || kind in Trigger.entries.take(4), update = kind == null)
+        Text("Sample name, measurements and location. No SMS will be sent.")
         Text(sample)
         val parts = remember(sample) { smsParts(sample).size }
         Text("About $parts SMS parts · Carrier charges may apply")
@@ -254,7 +282,7 @@ private fun EditContact(person: Contact, p: Protection, dirty: (Boolean) -> Unit
             a = a.copy(fields = if (it) null else p.defaults)
         }
     }
-    a.fields?.let { FieldsEditor(it, a.persian) { x -> a = a.copy(fields = x) } }
+    a.fields?.let { FieldsEditor(it, a.persian, a.name) { x -> a = a.copy(fields = x) } }
     Option("This person agreed to receive my alerts", consent) { consent = it }
     when {
         a.name.isBlank() -> Text("Enter a name to save this contact.")
@@ -287,7 +315,7 @@ internal fun ActivityLog(
         Panel {
             Heading(if (e.origin == "Location update") e.origin else e.items().joinToString { it.kind.label + " " + it.value }.ifBlank { "Details unavailable" })
             Text(DateFormat.getDateTimeInstance().format(java.util.Date(e.at)))
-            Text("${e.origin} · ${e.phase}", color = when (e.phase) {
+            Text("${e.origin} · ${deliveryLabel(e.phase)}", color = when (e.phase) {
                 "Failed", "Partial", "Unknown", "Manual only", "Expired" -> HeartlineTheme.colors.statusWarn
                 "Delivered" -> HeartlineTheme.colors.statusNormal
                 else -> HeartlineTheme.colors.onSurfaceVariant
@@ -298,7 +326,7 @@ internal fun ActivityLog(
                 .forEach { (id, parts) ->
                     val person = p.contacts.find { it.id == id }?.name ?: "Removed contact"
                     val summary = parts.firstOrNull { it.failed() }?.status ?: combinedStatus(parts)
-                    Text("$person · $summary", color = if (parts.any { it.failed() }) HeartlineTheme.colors.statusWarn else HeartlineTheme.colors.onBackground)
+                    Text("$person · ${deliveryLabel(summary)}", color = if (parts.any { it.failed() }) HeartlineTheme.colors.statusWarn else HeartlineTheme.colors.onBackground)
                 }
             if (
                 e.phase == "Manual only" &&
@@ -319,6 +347,7 @@ internal enum class EmergencyPage(val title: String) {
     ALERTS("Automatic alerts"),
     MESSAGE("Message contents"),
     DELIVERY("Delivery and permissions"),
+    LOCATION("Location and accuracy"),
     PRACTICE("Practice and testing"),
     HISTORY("Recent activity"),
     EXPLORE("Explore"),
@@ -365,6 +394,7 @@ internal fun EmergencyMenu(p: Protection, state: String, shortcut: Boolean, togg
         destination(EmergencyPage.CONTACTS, Icons.Rounded.Group, "${p.active.size} active · ${p.contacts.size}/3 saved")
         destination(EmergencyPage.ALERTS, Icons.Rounded.NotificationsActive, "${p.triggers.size} selected")
         destination(EmergencyPage.MESSAGE, Icons.AutoMirrored.Rounded.Message)
+        destination(EmergencyPage.LOCATION, Icons.Rounded.Security, "Test GPS without sending a message")
         destination(EmergencyPage.DELIVERY, Icons.Rounded.Security, divider = false)
     }
     RoundedCard(contentPadding = 0.dp) {
@@ -413,6 +443,24 @@ private fun EmergencyScreen(center: EmergencyCenter, training: Boolean, delivery
     val events by remember { center.dao.history() }.collectAsState(emptyList())
     val receipts by remember { center.dao.receipts() }.collectAsState(emptyList())
     val pending = events.find { it.phase == "Countdown" }
+    val haptics = androidx.compose.ui.platform.LocalView.current
+    var lastEvent by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(events.firstOrNull()?.id, events.firstOrNull()?.phase) {
+        val event = events.firstOrNull() ?: return@LaunchedEffect
+        val key = event.id + event.phase
+        if (lastEvent != key && (lastEvent != null || event.phase == "Countdown") &&
+            System.currentTimeMillis() - event.at in 0L..120000L) {
+            val feedback = when (event.phase) {
+                "Countdown" -> android.view.HapticFeedbackConstants.LONG_PRESS
+                "Cancelled" -> android.view.HapticFeedbackConstants.VIRTUAL_KEY
+                "Failed", "Partial" -> if (Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.REJECT
+                    else android.view.HapticFeedbackConstants.LONG_PRESS
+                else -> null
+            }
+            if (feedback != null) haptics.performHapticFeedback(feedback)
+        }
+        lastEvent = key
+    }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             com.heartline.datalayer.diag.HLog.i("Heartline/Emergency", "Permission result granted=$granted")
@@ -507,6 +555,7 @@ private fun EmergencyScreen(center: EmergencyCenter, training: Boolean, delivery
     ) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (pending != null) {
+                        val location by center.locationStatus.collectAsState()
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                             Countdown(
                                 pending.items().joinToString { "${it.kind.label} ${it.value}" },
@@ -517,6 +566,7 @@ private fun EmergencyScreen(center: EmergencyCenter, training: Boolean, delivery
                                     confirmingId = pending.id
                                     confirm = Trigger.SOS
                                 },
+                                location = location,
                             )
                         }
                         return@Column
@@ -629,6 +679,11 @@ private fun EmergencyScreen(center: EmergencyCenter, training: Boolean, delivery
                                     "Save message settings",
                                     { save(p.copy(defaults = defaults)) },
                                 )
+                            }
+                            EmergencyPage.LOCATION -> if (pending == null && simulation == 0L && page == screen) {
+                                LocationCheck(center.gps) {
+                                    preciseRequest.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+                                }
                             }
                             EmergencyPage.HISTORY -> ActivityLog(if (focused == null) events else events.filter { it.id == focused }, receipts, p) { manual = it }
                             else -> {
@@ -900,7 +955,12 @@ private fun EmergencyScreen(center: EmergencyCenter, training: Boolean, delivery
     }
     confirm?.let { t ->
         val requestId = confirmingId
+        var preview by remember(t) { mutableStateOf<Point?>(null) }
         val p = config ?: return@let
+        val preparing = t == Trigger.SOS && requestId == null && ctx.direct(p) && p.locationSelected()
+        LaunchedEffect(preparing, p.revision) {
+            if (preparing) center.gps.track(30000) { preview = it }
+        }
         val ids =
             if (t == Trigger.SAFE) {
                 val last =
@@ -918,10 +978,13 @@ private fun EmergencyScreen(center: EmergencyCenter, training: Boolean, delivery
             onDismissRequest = { confirm = null },
             title = { Text(t.label) },
             text = {
-                Text(
-                    "Real SMS · Carrier charges may apply\n" +
-                        p.active.filter { it.id in ids }.joinToString { it.name }
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Separate SMS messages · Carrier charges may apply")
+                    Text(p.active.filter { it.id in ids }.joinToString { it.name })
+                    if (preparing) Text(preview?.takeIf { it.current(ctx) }?.let {
+                        "Phone location · ±" + it.accuracy + " m"
+                    } ?: "No fix yet. Send now to request help without waiting for GPS.")
+                }
             },
             dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } },
             confirmButton = {
@@ -935,7 +998,7 @@ private fun EmergencyScreen(center: EmergencyCenter, training: Boolean, delivery
                                     center.expire(requestId, true)
                                 } else {
                                     val ticket = java.util.UUID.randomUUID().toString()
-                                    status = center.manual(p, t, ids, null, ticket)
+                                    status = center.manual(p, t, ids, preview, ticket, immediate = true)
                                     if (status == "Confirm on phone") {
                                         manual = center.dao.event(ticket)
                                     }

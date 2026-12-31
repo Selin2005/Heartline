@@ -63,6 +63,19 @@ class HelpActivity : ComponentActivity() {
                 var left by remember { mutableLongStateOf(due - System.currentTimeMillis()) }
                 var matched by remember { mutableStateOf(prefs.getString("id", null) == id) }
                 val scope = rememberCoroutineScope()
+                var gps by remember { mutableStateOf(false) }
+                val grantGps = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+                ) {
+                    gps = it[android.Manifest.permission.ACCESS_FINE_LOCATION] == true
+                    if (!gps) status = "Precise watch location is off. SMS can still be requested."
+                }
+                LaunchedEffect(gps) {
+                    if (gps && !practice && !busy) WatchPosition.prepare()
+                    if (gps && active && !practice && !busy) runCatching {
+                        transport.sendHelp("gps|$id".encodeToByteArray()) { WatchPosition.arm(id, it) }
+                    }
+                }
                 fun send(action: String) {
                     if (busy && action != "status") return
                     if (action == "cancel" || action == "now") {
@@ -78,11 +91,11 @@ class HelpActivity : ComponentActivity() {
                     scope.launch {
                         val sent =
                             runCatching {
-                                    transport.sendToOne(
-                                        "/hl/v1/help",
-                                        "$action|$id|${System.currentTimeMillis()}"
-                                            .encodeToByteArray(),
-                                    )
+                                    val withGps = gps && action == "sos"
+                                    val data = "$action|$id|" + System.currentTimeMillis() + if (withGps) "|gps" else ""
+                                    transport.sendHelp(data.encodeToByteArray()) {
+                                        if (withGps) WatchPosition.arm(id, it)
+                                    }
                                 }
                                 .getOrDefault(false)
                         delay(if (sent) 7000 else 0)
@@ -145,7 +158,13 @@ class HelpActivity : ComponentActivity() {
                         )
                         if (busy || expired) {
                             Text(
-                                status.ifEmpty { "Check phone for status" },
+                                when (status) {
+                                    "Submitted" -> "Submitted to carrier. Waiting for confirmation."
+                                    "Sent" -> "Sent. Delivery not confirmed."
+                                    "Partial" -> "Some messages failed. Check contacts on your phone."
+                                    "Unknown" -> "Delivery unknown. Check your phone before retrying."
+                                    else -> status.ifEmpty { "Check phone for status" }
+                                },
                                 textAlign = TextAlign.Center,
                             )
                             if (active && left > 0 && !prefs.contains("result:$id") && status.startsWith("Not confirmed")) {
@@ -177,12 +196,39 @@ class HelpActivity : ComponentActivity() {
                                         else if (active) "Send now" else "SOS"
                                     )
                                 }
+                            if (status.isNotBlank() && !gps) Text(status, textAlign = TextAlign.Center)
+                            if (!practice && !confirm && packageManager.hasSystemFeature("android.hardware.location.gps")) {
+                                Button({
+                                    if (gps) {
+                                        gps = false
+                                        WatchPosition.stop(id)
+                                        if (active) scope.launch {
+                                            runCatching { transport.sendToOne("/hl/v1/help", "gps-stop|$id".encodeToByteArray()) }
+                                        }
+                                    } else grantGps.launch(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                                        android.Manifest.permission.ACCESS_FINE_LOCATION))
+                                }) { Text(if (gps) "Watch GPS on" else "Use watch GPS") }
+                                Text("Keep this screen open for watch location. SMS needs your phone.", textAlign = TextAlign.Center)
+                            }
                             if (!active) Button({ finish() }) { Text("Cancel") }
                         }
                     }
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        WatchPosition.visible = this
+    }
+
+    override fun onPause() {
+        if (WatchPosition.visible === this) {
+            WatchPosition.stop(currentRequest)
+            WatchPosition.visible = null
+        }
+        super.onPause()
     }
 
     companion object {
@@ -199,6 +245,7 @@ class HelpActivity : ComponentActivity() {
             val manager = ctx.getSystemService(NotificationManager::class.java)
             if (a[0] == "end") {
                 val id = a[1]
+                if (a[2] in setOf("Cancelled", "Expired", "Failed", "Unavailable", "Replaced by SOS")) WatchPosition.stop(id)
                 val rank = a.getOrNull(3)?.toIntOrNull() ?: if (a[2] == "Submitting") 1 else 2
                 if (rank < prefs.getInt("rank:$id", -1)) return
                 val edit = prefs.edit().putString("result:$id", a[2]).putInt("rank:$id", rank)
@@ -250,7 +297,7 @@ class HelpActivity : ComponentActivity() {
                 NotificationCompat.Builder(ctx, "help")
                     .setSmallIcon(R.drawable.ic_heart)
                     .setContentTitle(a[3])
-                    .setContentText(if (a[1].startsWith("practice-")) "Practice · No SMS" else "Tap to cancel SMS")
+                    .setContentText(if (a[1].startsWith("practice-")) "Practice · No SMS" else "Open to cancel or send now")
                     .setLocalOnly(true)
                     .setContentIntent(open)
                     .setUsesChronometer(true)

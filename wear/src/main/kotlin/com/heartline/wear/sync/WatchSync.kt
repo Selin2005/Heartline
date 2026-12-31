@@ -67,6 +67,10 @@ class WatchSyncService : WearableListenerService() {
             if (token.size == 36) scope.launch { transport.sendToOne("/hl/v1/link/pong", token) }
             return
         }
+        if (event.path == "/hl/v1/help/gps-request") {
+            com.heartline.wear.WatchPosition.request(event.sourceNodeId, event.data.decodeToString())
+            return
+        }
         if (event.path == "/hl/v1/help") {
             com.heartline.wear.HelpActivity.receive(this, event.data.decodeToString())
             return

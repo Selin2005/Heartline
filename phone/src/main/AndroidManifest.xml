@@ -16,6 +16,7 @@
     <!-- The update download keeps going after leaving the app (WorkManager's foreground job). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
     <!-- "Share with AI": which assistant apps are installed and accept shares (package visibility). -->
     <queries>
@@ -40,6 +41,7 @@
         android:theme="@style/HeartlineWindow">
         <activity android:name=".emergency.EmergencyActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <receiver android:name=".emergency.HelpReceiver" android:exported="false" />
+        <service android:name=".emergency.LocationSessionService" android:foregroundServiceType="location" android:exported="false" />
         <service android:name=".emergency.HelpTile" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:label="Request help" android:icon="@drawable/ic_heart" android:exported="true">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>

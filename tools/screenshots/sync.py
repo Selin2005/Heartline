@@ -147,6 +147,7 @@ PHONE = [
         ("tall_settings", "Settings on a tall 20:9 phone"),
         ("edit_answers", "Edit saved health answers"),
         ("monitoring_rtl", "Right-to-left layout with larger text"),
+        ("emergency_location", "GPS accuracy check"),
         ("emergency_hub", "Emergency contacts, alerts and practice"),
         ("settings_monitoring", "Background monitoring"),
         ("settings_sharing", "Sharing"),

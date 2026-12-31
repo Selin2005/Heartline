@@ -38,6 +38,7 @@ internal fun Countdown(
     send: () -> Unit,
     floating: Boolean = false,
     previewSeconds: Long? = null,
+    location: String? = null,
 ) {
     val preview = previewSeconds != null || LocalInspectionMode.current
     val reduced = LocalReduceMotion.current || preview || !android.animation.ValueAnimator.areAnimatorsEnabled()
@@ -138,6 +139,8 @@ internal fun Countdown(
                             },
                             color = Color(0xFFCBCBD1), style = MaterialTheme.typography.bodyMedium,
                         )
+                        if (!simulation && !floating && location != null)
+                            Text(location, color = Color.White, style = MaterialTheme.typography.bodyMedium)
                         if (seconds > 0) Button(
                             onClick = cancel,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),

@@ -14,7 +14,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -23,18 +22,11 @@ import android.service.quicksettings.TileService
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import androidx.core.app.NotificationCompat
-import androidx.core.location.LocationManagerCompat
 import com.heartline.phone.BuildConfig
 import com.heartline.phone.R
 import com.heartline.phone.di.APP_SCOPE
-import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.mp.KoinPlatform
 
 internal const val CHANNEL = "trusted_contacts"
@@ -161,44 +153,6 @@ internal fun Context.notifyHelp(
             .addAction(0, "Review", open)
     }
     getSystemService(NotificationManager::class.java).notify(NOTICE, builder.build())
-}
-
-@SuppressLint("MissingPermission")
-internal suspend fun Context.position(): Point? = coroutineScope {
-    if (!allowed(Manifest.permission.ACCESS_COARSE_LOCATION)) return@coroutineScope null
-    val manager = getSystemService(LocationManager::class.java)
-    val enabled = runCatching { manager.getProviders(true) }.getOrDefault(emptyList())
-    val sources = listOf("gps", "fused", "network").filter { it in enabled }
-    val cached = enabled.mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
-    val fresh = sources.map { provider ->
-        async {
-            try {
-                withTimeoutOrNull(4500L) {
-                    suspendCancellableCoroutine<android.location.Location?> { cont ->
-                        val cancel = android.os.CancellationSignal()
-                        cont.invokeOnCancellation { cancel.cancel() }
-                        LocationManagerCompat.getCurrentLocation(manager, provider, cancel, { it.run() }) {
-                            cont.resume(it)
-                        }
-                    }
-                }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-        }
-    }.awaitAll().filterNotNull()
-    val elapsed = SystemClock.elapsedRealtimeNanos()
-    val now = System.currentTimeMillis()
-    if (!allowed(Manifest.permission.ACCESS_COARSE_LOCATION)) return@coroutineScope null
-    (cached + fresh).mapNotNull { loc ->
-        if (loc.latitude !in -90.0..90.0 || loc.longitude !in -180.0..180.0 ||
-            !loc.hasAccuracy() || !(loc.accuracy > 0 && loc.accuracy <= 3000) ||
-            loc.elapsedRealtimeNanos !in (elapsed - 300_000_000_000L).coerceAtLeast(1L)..elapsed) return@mapNotNull null
-        Point(loc.latitude.toString() + "," + loc.longitude, now - (elapsed - loc.elapsedRealtimeNanos) / 1_000_000,
-            kotlin.math.ceil(loc.accuracy).toInt())
-    }.bestFix(now)
 }
 
 class HelpReceiver : BroadcastReceiver() {

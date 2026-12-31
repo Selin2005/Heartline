@@ -18,7 +18,7 @@ Play.
 ## Optional emergency contacts
 You can choose up to three trusted people and select the details each may receive. The phone stores contact settings encrypted using Android Keystore. It stores a history of alerts and keeps per-recipient technical results for up to 30 days, cleaned up at startup. Reset removes the directory and history. SMS copies held by recipients, carriers or messaging apps are outside Heartline’s control.
 
-With your permission, the GitHub edition can send separate SMS messages from your default SIM on request or after a 60-second cancellation period. The Play edition opens a draft for you to send. SMS may incur charges and is not end-to-end encrypted. Optional location is requested for help messages only. The GitHub edition can include location while the app is closed if you allow background access. A map link discloses coordinates to the map provider when opened. You can turn sharing off at any time.
+With your permission, the GitHub edition can send separate SMS messages from your default SIM on request or after a 60-second cancellation period. The Play edition opens a draft for you to send. SMS may incur charges and is not end-to-end encrypted. Location is optional. Heartline requests it during help requests or when you start a 30-second accuracy test. The phone uses Android location providers and, where available, Google Play services. On supported watches, you can choose watch GPS for a request while the SOS screen stays open. The watch sends a short-lived location fix to the requesting paired phone. Heartline keeps fixes in memory and does not add coordinates to diagnostic logs or health history. The location and any personal notes you choose to send remain in the SMS. With separate opt-in, direct SMS can send one additional location message per eligible contact within a minute if the first position was missing or a better fix arrives. The GitHub edition can include location while the app is closed if you allow background access. A map link discloses coordinates to the map provider when opened. You can turn sharing off at any time.
 
 ## 1. Data Heartline processes
 | Data | Why | Where it is stored |
@@ -78,7 +78,7 @@ removed before anything is written.
 | Physical activity | Checking you are still during a measurement |
 | Notifications | Alerts, reminders and update notices |
 | SMS and precise alarms (GitHub only) | Send requested messages and time the cancellation window |
-| Approximate or precise location, optional background location (background on GitHub only) | Include location in selected help messages |
+| Approximate or precise location, optional background location (background on GitHub only) | Test location and include phone or watch location in selected help messages |
 | Internet, install apps (GitHub version only) | Checking for, downloading and installing updates |
 
 You can revoke any permission in the system settings. The related features stop working.

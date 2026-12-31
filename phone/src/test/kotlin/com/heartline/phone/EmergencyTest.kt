@@ -49,6 +49,53 @@ class EmergencyTest {
     }
 
     @Test
+    fun staleMovingAndUnreliablePositionsNeverWin() {
+        val fix = Point("1,2", 0, 500, elapsed = 1000)
+        assertTrue(fix.usable(0, 121000))
+        assertFalse(fix.usable(0, 121001))
+        assertFalse(fix.copy(speed = 20.0).usable(0, 11000))
+        assertFalse(fix.copy(accuracy = 501).usable(0, 11000))
+        assertTrue(fix.copy(accuracy = 50).improves(null))
+        assertFalse(fix.improves(null))
+        assertEquals("Very low accuracy", quality(400))
+    }
+
+    @Test
+    fun locationUpdatesRequirePositiveConfirmationOfEveryPart() {
+        val sent = Receipt("e", "p", 0, "Sent")
+        assertTrue(listOf(sent, sent.copy(part = 1, status = "Delivered")).confirmedForUpdate())
+        for (status in listOf("Unknown", "Submitted", "Failed", "Queued", "Undeliverable"))
+            assertFalse(listOf(sent, sent.copy(part = 1, status = status)).confirmedForUpdate())
+        assertFalse(emptyList<Receipt>().confirmedForUpdate())
+    }
+
+    @Test
+    fun watchFixMustMatchFreshRequestAndValidCoordinates() {
+        val payload = "id|1000|35.0|50.0|12"
+        assertEquals("Watch", parseWatchPoint(payload, "id", 2000, 10000)?.source)
+        assertNull(parseWatchPoint(payload, "other", 2000, 10000))
+        assertNull(parseWatchPoint(payload, "id", 20000, 20000))
+        assertNull(parseWatchPoint("id|1000|NaN|50|12", "id", 2000, 10000))
+        assertNull(parseWatchPoint("id|1000|35|50|501", "id", 2000, 10000))
+    }
+
+    @Test
+    fun allMessageStylesRespectRecipientChoicesAndTestPrivacy() {
+        for (style in SmsStyle.entries) for (fa in listOf(false, true)) {
+            val fields = Fields(name = false, link = false, value = false, style = style, note = "my note")
+            val contact = Contact(persian = fa, fields = fields)
+            for (trigger in Trigger.entries) {
+                val body = message(contact, Fields(link = true), listOf(Signal(trigger, "secret")), 0,
+                    "Alex", 32, Point("12.34,56.78", 0, 20))
+                assertFalse(listOf("Alex", "secret", "12.34", "maps.google").any { it in body })
+                if (trigger in listOf(Trigger.SAFE, Trigger.TEST) || style == SmsStyle.Essential)
+                    assertFalse("my note" in body)
+                assertEquals(body, smsParts(body).joinToString(""))
+            }
+        }
+    }
+
+    @Test
     fun carrierErrorDetailStillCountsAsFailure() {
         val noService = carrierFailure(android.telephony.SmsManager.RESULT_ERROR_NO_SERVICE)
         val receipt = Receipt("alert", "first", 0, noService)

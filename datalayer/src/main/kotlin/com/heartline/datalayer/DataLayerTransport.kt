@@ -211,13 +211,17 @@ class DataLayerTransport(context: Context, private val peerCapability: String, p
         return ok
     }
 
-    private suspend fun send(path: String, data: ByteArray, single: Boolean): Boolean {
+    suspend fun sendHelp(data: ByteArray, selectedPeer: (String) -> Unit) =
+        send("/hl/v1/help", data, single = true, onSelected = selectedPeer)
+
+    private suspend fun send(path: String, data: ByteArray, single: Boolean, onSelected: ((String) -> Unit)? = null): Boolean {
         val targets = lookup(routine = !single && path != "/hl/v1/help").orEmpty()
         if (targets.isEmpty()) {
             failed.incrementAndGet()
             return false
         }
         val selected = if (single) listOf(targets.sortedBy { it.id }.firstOrNull { it.isNearby } ?: targets.minBy { it.id }) else targets
+        if (single) onSelected?.invoke(selected.single().id)
         return selected.map { node ->
             runCatching {
                 kotlinx.coroutines.withTimeoutOrNull(8000L) { messages.sendMessage(node.id, path, data).await() }
