@@ -20,10 +20,9 @@ import com.heartline.shared.diag.SegmentedLog
 import com.heartline.shared.hr.MonitorSettings
 import java.io.ByteArrayOutputStream
 import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.plus
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -218,33 +217,31 @@ class DiagnosticsTest {
     }
 
     @Test
-    fun betaOnByDefaultStableAskedAndSettingsFollow() = runTest {
+    fun betaOnByDefaultStableAskedAndSettingsFollow() = runBlocking {
+        // DataStore uses real IO. Keep both observers on this event loop, and await
+        // the actual watch handoff instead of polling a second flow on a virtual clock.
         val settings = SettingsRepository(context)
-        val sent = java.util.concurrent.CopyOnWriteArrayList<MonitorSettings>()
-        val stable = DiagnosticsRepository(context, settings, UpdateRepository(context, "1.0.0"), "1.0.0", RemoteLogs(send = { true }), sendSettings = { sent += it })
+        val sent = CompletableDeferred<MonitorSettings>()
+        val stable = DiagnosticsRepository(context, settings, UpdateRepository(context, "1.0.0"), "1.0.0",
+            RemoteLogs(send = { true }), sendSettings = { sent.complete(it) })
         stable.current().let {
             assertFalse(it.enabled)
             assertTrue(it.shouldAsk)
         }
-        // DataStore and its observers must both run while the virtual test clock is idle.
-        stable.start(backgroundScope + Dispatchers.Default)
-        assertFalse(settings.current().diagnosticLogs)
+        try {
+            stable.start(this)
+            assertFalse(settings.current().diagnosticLogs)
+            stable.setChoice(true)
+            assertTrue(withTimeout(10_000) { sent.await() }.diagnosticLogs)
+            assertTrue(settings.current().diagnosticLogs)
+            assertFalse(stable.current().shouldAsk)
 
-        stable.setChoice(true)
-        // DataStore writes on a real thread: wait (in real time) for the synced settings to follow,
-        // and for them to be sent to the watch (that comes a moment after the write).
-        withContext(Dispatchers.Default) {
-            withTimeout(10_000) {
-                settings.monitor.first { it.diagnosticLogs }
-                while (sent.none { it.diagnosticLogs }) kotlinx.coroutines.delay(10)
-            }
+            val beta = DiagnosticsRepository(context, settings, UpdateRepository(context, "1.1.0-beta.1"), "1.1.0-beta.1",
+                RemoteLogs(send = { true }), sendSettings = {})
+            beta.setChoice(false)
+            assertFalse(beta.current().enabled)
+        } finally {
+            coroutineContext.cancelChildren()
         }
-        assertTrue(sent.last().diagnosticLogs)
-        assertFalse(stable.current().shouldAsk)
-
-        // A beta build keeps logs without asking, unless the user said no.
-        val beta = DiagnosticsRepository(context, settings, UpdateRepository(context, "1.1.0-beta.1"), "1.1.0-beta.1", RemoteLogs(send = { true }), sendSettings = {})
-        beta.setChoice(false)
-        assertFalse(beta.current().enabled)
     }
 }
